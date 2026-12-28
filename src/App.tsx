@@ -1,0 +1,359 @@
+import { useEffect, useRef, useState } from 'react';
+import { AlertTriangle, Loader2, Monitor, Smartphone } from 'lucide-react';
+import { CardNumber, GameSettings, GameState } from './game/types';
+import { sanitizeStateForViewer } from './game/engine';
+import {
+  generateRoomCode,
+  getOrCreateLocalPlayerId,
+} from './network/protocol';
+import { PeerHostController } from './network/peerHost';
+import { ClientConnectionStatus, PeerClientController } from './network/peerClient';
+import { soundEngine } from './audio/soundEngine';
+import { HomeView } from './components/HomeView';
+import { LobbyView } from './components/LobbyView';
+import { BoardView } from './components/BoardView';
+import { PlayerView } from './components/PlayerView';
+import { PostGameLog } from './components/PostGameLog';
+
+type SessionRole = 'none' | 'host' | 'guest';
+
+function getRoomCodeFromUrl(): string {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    return (params.get('room') || '').toUpperCase().slice(0, 6);
+  } catch {
+    return '';
+  }
+}
+
+function getSavedPlayerName(): string {
+  try {
+    return localStorage.getItem('remove_one_player_name') || '';
+  } catch {
+    return '';
+  }
+}
+
+export default function App() {
+  const [role, setRole] = useState<SessionRole>('none');
+  const [gameState, setGameState] = useState<GameState | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string>('');
+  const [errorMessage, setErrorMessage] = useState<string>('');
+  const [hostJoinedAsPlayer, setHostJoinedAsPlayer] = useState<boolean>(false);
+  const [hostViewTab, setHostViewTab] = useState<'board' | 'player'>('board');
+  const [muted, setMuted] = useState<boolean>(false);
+
+  const localPlayerIdRef = useRef<string>(getOrCreateLocalPlayerId());
+  const hostRef = useRef<PeerHostController | null>(null);
+  const clientRef = useRef<PeerClientController | null>(null);
+
+  const initialRoomCode = getRoomCodeFromUrl();
+  const initialPlayerName = getSavedPlayerName();
+
+  // Clean up PeerJS connections on unmount
+  useEffect(() => {
+    return () => {
+      hostRef.current?.destroy();
+      clientRef.current?.destroy();
+    };
+  }, []);
+
+  const handleToggleMute = () => {
+    const next = soundEngine.toggleMute();
+    setMuted(next);
+  };
+
+  const cleanupSession = () => {
+    hostRef.current?.destroy();
+    hostRef.current = null;
+    clientRef.current?.destroy();
+    clientRef.current = null;
+    setRole('none');
+    setGameState(null);
+    setHostJoinedAsPlayer(false);
+    setHostViewTab('board');
+    setStatusMessage('');
+    setErrorMessage('');
+  };
+
+  const handleCreateRoom = (asHostPlayer: boolean, hostName: string) => {
+    cleanupSession();
+    const roomCode = generateRoomCode();
+    if (hostName) {
+      try {
+        localStorage.setItem('remove_one_player_name', hostName);
+      } catch {
+        // ignore
+      }
+    }
+
+    const host = new PeerHostController(roomCode, {
+      onStateChange: (next) => {
+        setGameState(next);
+      },
+      onStatusChange: (status, err) => {
+        if (status === 'connecting') {
+          setStatusMessage('ルームを開設中...');
+        } else if (status === 'open') {
+          setStatusMessage('');
+          setErrorMessage('');
+        } else if (status === 'error') {
+          setErrorMessage(err || 'ルームの作成に失敗しました。');
+        }
+      },
+    });
+
+    hostRef.current = host;
+    setRole('host');
+    setHostJoinedAsPlayer(asHostPlayer);
+    setHostViewTab(asHostPlayer ? 'player' : 'board');
+
+    if (asHostPlayer) {
+      host.joinAsHostPlayer(localPlayerIdRef.current, hostName || 'ホスト');
+    }
+    setGameState(host.getState());
+    host.start();
+  };
+
+  const handleJoinRoom = (roomCode: string, playerName: string) => {
+    cleanupSession();
+    try {
+      localStorage.setItem('remove_one_player_name', playerName);
+    } catch {
+      // ignore
+    }
+
+    const client = new PeerClientController(
+      roomCode,
+      localPlayerIdRef.current,
+      playerName,
+      {
+        onStateChange: (next) => {
+          setGameState(next);
+          setStatusMessage('');
+          setErrorMessage('');
+        },
+        onStatusChange: (status: ClientConnectionStatus, err?: string) => {
+          if (status === 'connecting') {
+            setStatusMessage(`ルーム ${roomCode} に接続中...`);
+            setErrorMessage('');
+          } else if (status === 'connected') {
+            setStatusMessage('');
+            setErrorMessage('');
+          } else if (status === 'reconnecting') {
+            setStatusMessage(err || '再接続中...');
+          } else if (status === 'error' || status === 'kicked') {
+            setStatusMessage('');
+            setErrorMessage(err || '接続エラーが発生しました。');
+          }
+        },
+      },
+    );
+
+    clientRef.current = client;
+    setRole('guest');
+    client.connect();
+  };
+
+  const handleToggleHostPlayer = (join: boolean, name?: string) => {
+    if (!hostRef.current) return;
+    if (join) {
+      const finalName = (name || 'ホスト').trim();
+      try {
+        localStorage.setItem('remove_one_player_name', finalName);
+      } catch {
+        // ignore
+      }
+      hostRef.current.joinAsHostPlayer(localPlayerIdRef.current, finalName);
+      setHostJoinedAsPlayer(true);
+    } else {
+      hostRef.current.leaveAsHostPlayer(localPlayerIdRef.current);
+      setHostJoinedAsPlayer(false);
+      setHostViewTab('board');
+    }
+  };
+
+  const handleUpdateSettings = (partial: Partial<GameSettings>) => {
+    hostRef.current?.updateSettings(partial);
+  };
+
+  const handleSelectPhase1 = (cards: [CardNumber, CardNumber]) => {
+    if (role === 'host') {
+      hostRef.current?.localSelectPhase1(localPlayerIdRef.current, cards);
+    } else if (role === 'guest') {
+      clientRef.current?.selectPhase1(cards);
+    }
+  };
+
+  const handleSelectPhase2 = (chosenCard: CardNumber) => {
+    if (role === 'host') {
+      hostRef.current?.localSelectPhase2(localPlayerIdRef.current, chosenCard);
+    } else if (role === 'guest') {
+      clientRef.current?.selectPhase2(chosenCard);
+    }
+  };
+
+  // Home Screen
+  if (role === 'none') {
+    return (
+      <HomeView
+        initialRoomCode={initialRoomCode}
+        initialPlayerName={initialPlayerName}
+        onCreateRoom={handleCreateRoom}
+        onJoinRoom={handleJoinRoom}
+      />
+    );
+  }
+
+  // Error or Initial Loading Screen (before state arrives)
+  if (!gameState) {
+    return (
+      <div
+        style={{
+          minHeight: '100dvh',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: 20,
+        }}
+      >
+        <div className="panel" style={{ maxWidth: 420, width: '100%', padding: 28, textAlign: 'center' }}>
+          {errorMessage ? (
+            <>
+              <AlertTriangle size={36} color="#ef4444" style={{ marginBottom: 12 }} />
+              <div style={{ fontWeight: 700, marginBottom: 16, lineHeight: 1.5 }}>{errorMessage}</div>
+              <button type="button" className="btn-primary" onClick={cleanupSession}>
+                トップへ戻る
+              </button>
+            </>
+          ) : (
+            <>
+              <Loader2 size={36} color="var(--gold)" style={{ marginBottom: 12, animation: 'spin 1s linear infinite' }} />
+              <div style={{ fontWeight: 700, marginBottom: 16 }}>{statusMessage || '接続中...'}</div>
+              <button type="button" className="btn-ghost" onClick={cleanupSession}>
+                キャンセル
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  const isHost = role === 'host';
+
+  return (
+    <div style={{ minHeight: '100dvh' }}>
+      {/* Reconnecting / Error Banner */}
+      {(statusMessage || errorMessage) && (
+        <div
+          style={{
+            padding: '10px 16px',
+            background: errorMessage ? 'rgba(239, 68, 68, 0.25)' : 'rgba(230, 184, 76, 0.18)',
+            borderBottom: '1px solid var(--border-subtle)',
+            textAlign: 'center',
+            fontSize: '0.86rem',
+            fontWeight: 700,
+            color: errorMessage ? '#fecaca' : 'var(--gold-bright)',
+          }}
+        >
+          {errorMessage || statusMessage}
+        </div>
+      )}
+
+      {/* Host-Player View Switcher (when host also plays) */}
+      {isHost && hostJoinedAsPlayer && gameState.phase !== 'lobby' && gameState.phase !== 'finished' && (
+        <div
+          style={{
+            position: 'sticky',
+            top: 0,
+            zIndex: 30,
+            background: 'rgba(9, 9, 15, 0.92)',
+            backdropFilter: 'blur(8px)',
+            borderBottom: '1px solid var(--border-subtle)',
+            padding: '8px 14px',
+            display: 'flex',
+            justifyContent: 'center',
+            gap: 8,
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => setHostViewTab('player')}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              padding: '7px 14px',
+              borderRadius: 999,
+              fontWeight: 700,
+              fontSize: '0.84rem',
+              background: hostViewTab === 'player' ? 'var(--gold)' : 'var(--bg-elevated)',
+              color: hostViewTab === 'player' ? '#09090f' : 'var(--text-secondary)',
+            }}
+          >
+            <Smartphone size={15} />
+            自分の手札
+          </button>
+          <button
+            type="button"
+            onClick={() => setHostViewTab('board')}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              padding: '7px 14px',
+              borderRadius: 999,
+              fontWeight: 700,
+              fontSize: '0.84rem',
+              background: hostViewTab === 'board' ? 'var(--gold)' : 'var(--bg-elevated)',
+              color: hostViewTab === 'board' ? '#09090f' : 'var(--text-secondary)',
+            }}
+          >
+            <Monitor size={15} />
+            電光掲示板・進行管理
+          </button>
+        </div>
+      )}
+
+      {/* Phase Views */}
+      {gameState.phase === 'lobby' ? (
+        <LobbyView
+          state={gameState}
+          isHost={isHost}
+          localPlayerId={isHost && !hostJoinedAsPlayer ? null : localPlayerIdRef.current}
+          hostJoinedAsPlayer={hostJoinedAsPlayer}
+          onUpdateSettings={handleUpdateSettings}
+          onStartGame={() => hostRef.current?.startGame()}
+          onKickPlayer={(id) => hostRef.current?.kickPlayer(id)}
+          onToggleHostPlayer={handleToggleHostPlayer}
+          onLeaveRoom={cleanupSession}
+        />
+      ) : gameState.phase === 'finished' ? (
+        <PostGameLog
+          state={gameState}
+          isHost={isHost}
+          onPlayAgain={() => hostRef.current?.resetToLobby()}
+          onLeaveRoom={cleanupSession}
+        />
+      ) : isHost && (!hostJoinedAsPlayer || hostViewTab === 'board') ? (
+        <BoardView
+          state={sanitizeStateForViewer(gameState, null)}
+          isHost
+          muted={muted}
+          onToggleMute={handleToggleMute}
+          onHostAdvance={() => hostRef.current?.hostAdvance()}
+          onForceSubmit={() => hostRef.current?.forceSubmitRemaining()}
+          onResetToLobby={() => hostRef.current?.resetToLobby()}
+        />
+      ) : (
+        <PlayerView
+          state={sanitizeStateForViewer(gameState, localPlayerIdRef.current)}
+          playerId={localPlayerIdRef.current}
+          onSelectPhase1={handleSelectPhase1}
+          onSelectPhase2={handleSelectPhase2}
+        />
+      )}
+    </div>
+  );
+}
