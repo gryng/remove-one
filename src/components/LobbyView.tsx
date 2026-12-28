@@ -411,6 +411,30 @@ export function LobbyView({
               </SettingRow>
             )}
 
+            {isHost && (
+              <SettingRow label="制限時間なし（無制限）">
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={s.phase1TimerSec === 0 && s.phase2TimerSec === 0}
+                    onChange={(e) =>
+                      onUpdateSettings({
+                        preset: 'custom',
+                        phase1TimerSec: e.target.checked ? 0 : 60,
+                        phase2TimerSec: e.target.checked ? 0 : 90,
+                      })
+                    }
+                    style={{ width: 17, height: 17, accentColor: 'var(--gold)' }}
+                  />
+                  <span>
+                    {s.phase1TimerSec === 0 && s.phase2TimerSec === 0
+                      ? 'ON（フェーズ1・2ともに無制限）'
+                      : 'OFF'}
+                  </span>
+                </label>
+              </SettingRow>
+            )}
+
             <SettingRow label="フェーズ1 制限時間（2枚選択）">
               {isHost ? (
                 <select
@@ -423,7 +447,7 @@ export function LobbyView({
                   }
                   style={selectStyle}
                 >
-                  <option value={0}>制限なし</option>
+                  <option value={0}>無制限</option>
                   <option value={30}>30秒</option>
                   <option value={45}>45秒</option>
                   <option value={60}>60秒</option>
@@ -431,7 +455,7 @@ export function LobbyView({
                   <option value={120}>120秒</option>
                 </select>
               ) : (
-                <span>{s.phase1TimerSec > 0 ? `${s.phase1TimerSec}秒` : '制限なし'}</span>
+                <span>{s.phase1TimerSec > 0 ? `${s.phase1TimerSec}秒` : '無制限'}</span>
               )}
             </SettingRow>
 
@@ -447,7 +471,7 @@ export function LobbyView({
                   }
                   style={selectStyle}
                 >
-                  <option value={0}>制限なし</option>
+                  <option value={0}>無制限</option>
                   <option value={30}>30秒</option>
                   <option value={60}>60秒</option>
                   <option value={90}>90秒</option>
@@ -455,7 +479,7 @@ export function LobbyView({
                   <option value={180}>180秒</option>
                 </select>
               ) : (
-                <span>{s.phase2TimerSec > 0 ? `${s.phase2TimerSec}秒` : '制限なし'}</span>
+                <span>{s.phase2TimerSec > 0 ? `${s.phase2TimerSec}秒` : '無制限'}</span>
               )}
             </SettingRow>
 

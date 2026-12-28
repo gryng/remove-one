@@ -769,7 +769,8 @@ export function sanitizeStateForViewer(
         chosenCard: hidePhase2Others ? null : p.chosenCard,
         removedCard: hidePhase2Others ? null : p.removedCard,
         usedCards: hideCountingOthers ? [] : p.usedCards,
-        frozenCard: hideCountingOthers ? null : p.frozenCard,
+        // frozenCard (previous round's removed card) is always public information
+        frozenCard: p.frozenCard,
       };
     }),
   };

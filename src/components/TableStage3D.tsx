@@ -627,6 +627,29 @@ export function TableStage3D({
                         <Award size={compact ? 10 : 12} color="var(--gold)" />
                         {player.tokens}
                       </span>
+                      {!state.isSuddenDeath &&
+                        player.frozenCard !== null &&
+                        (state.phase === 'phase1_select' ||
+                          state.phase === 'phase1_reveal' ||
+                          state.phase === 'phase2_select') && (
+                          <span
+                            title="ロック中（今ラウンド使用不可）"
+                            style={{
+                              color: '#7dd3fc',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 2,
+                              background: 'rgba(56, 189, 248, 0.16)',
+                              border: '1px solid rgba(56, 189, 248, 0.35)',
+                              borderRadius: 5,
+                              padding: '0 4px',
+                              fontWeight: 800,
+                            }}
+                          >
+                            <Snowflake size={compact ? 8 : 10} />
+                            {player.frozenCard}
+                          </span>
+                        )}
                     </>
                   )}
                 </div>

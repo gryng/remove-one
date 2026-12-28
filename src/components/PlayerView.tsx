@@ -7,10 +7,12 @@ import {
   Flame,
   Lock,
   ShieldCheck,
+  Snowflake,
 } from 'lucide-react';
 import { getAvailableCards, getParticipatingPlayers } from '../game/engine';
 import { ALL_CARDS, CardNumber, GameState, ROUNDS_PER_SET } from '../game/types';
 import { soundEngine } from '../audio/soundEngine';
+import { GameMasterResultBoard, RoundStartOverlay } from './GameMasterPanel';
 import { PlayingCard } from './PlayingCard';
 import { TableStage3D } from './TableStage3D';
 import { TimerBadge } from './TimerBadge';
@@ -90,18 +92,23 @@ export function PlayerView({
   };
 
   const others = participants.filter((p) => p.id !== playerId);
+  const othersWithLockedCard = !state.isSuddenDeath
+    ? others.filter((p) => p.frozenCard !== null)
+    : [];
 
   return (
     <div
       style={{
         maxWidth: 520,
         margin: '0 auto',
-        padding: '10px 12px 32px',
+        padding: '10px 12px 36px',
         display: 'flex',
         flexDirection: 'column',
         gap: 12,
       }}
     >
+      <RoundStartOverlay state={state} />
+
       {/* Top Player Status Bar */}
       <div
         className="panel"
@@ -160,7 +167,7 @@ export function PlayerView({
         </div>
       )}
 
-      {/* First-Person 3D Table View (You sit at the foreground, opponents across the felt) */}
+      {/* First-Person 3D Table View */}
       <div>
         {state.settings.showCardCounting && !state.isSuddenDeath && (
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6, marginBottom: 6 }}>
@@ -247,8 +254,13 @@ export function PlayerView({
         )}
       </div>
 
+      {/* Game Master Narration & Standings during round_result / survival_check */}
+      {(state.phase === 'round_result' || state.phase === 'survival_check') && (
+        <GameMasterResultBoard state={state} compact />
+      )}
+
       {/* Survived / Non-participating Spectator Notice */}
-      {!isParticipating && state.phase !== 'phase2_reveal' && state.phase !== 'survival_check' && (
+      {!isParticipating && state.phase !== 'phase2_reveal' && state.phase !== 'survival_check' && state.phase !== 'round_result' && (
         <div className="panel-gold" style={{ padding: 16, textAlign: 'center' }}>
           <ShieldCheck size={26} color="#10b981" style={{ marginBottom: 6 }} />
           <div style={{ fontWeight: 800, fontSize: '0.98rem', color: '#6ee7b7' }}>
@@ -260,18 +272,69 @@ export function PlayerView({
         </div>
       )}
 
-      {/* PHASE 1: Select 2 cards */}
+      {/* PHASE 1: Select 2 cards from a single horizontal scrollable row */}
       {state.phase === 'phase1_select' && isParticipating && (
         <div className="panel" style={{ padding: 14 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+          {/* Other players' currently locked (frozen) cards reference */}
+          {othersWithLockedCard.length > 0 && (
+            <div
+              style={{
+                marginBottom: 12,
+                padding: '9px 11px',
+                borderRadius: 10,
+                background: 'rgba(56, 189, 248, 0.08)',
+                border: '1px solid rgba(56, 189, 248, 0.28)',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  fontSize: '0.74rem',
+                  fontWeight: 800,
+                  color: '#7dd3fc',
+                  marginBottom: 6,
+                }}
+              >
+                <Snowflake size={13} />
+                他プレイヤーのロック中（今R使用不可）
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {othersWithLockedCard.map((p) => (
+                  <span
+                    key={p.id}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 5,
+                      padding: '3px 8px',
+                      borderRadius: 999,
+                      background: 'rgba(9, 9, 15, 0.65)',
+                      border: '1px solid rgba(56, 189, 248, 0.3)',
+                      fontSize: '0.76rem',
+                      fontWeight: 700,
+                    }}
+                  >
+                    <span style={{ color: 'var(--text-secondary)' }}>{p.name}</span>
+                    <strong className="font-mono" style={{ color: '#bae6fd' }}>
+                      {p.frozenCard}
+                    </strong>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
             <div>
               <div style={{ fontWeight: 800, fontSize: '0.96rem', color: 'var(--gold-bright)' }}>
                 PHASE 1：公開する2枚を選択
               </div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: 2 }}>
+              <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', marginTop: 2 }}>
                 {availableCards.length === 2
                   ? 'セット最終Rのため残り2枚が自動選択されています'
-                  : '全員が揃うとテーブル上で一斉に公開されます'}
+                  : '手札を横にスクロールして2枚選んでください'}
               </div>
             </div>
             <span className="font-mono badge badge-gold">{draftTwo.length} / 2</span>
@@ -324,15 +387,18 @@ export function PlayerView({
             </div>
           ) : (
             <>
-              {/* 4x2 Hand Grid of tactile playing cards */}
+              {/* Single-row horizontal scrollable hand */}
               <div
                 style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(4, 1fr)',
-                  justifyItems: 'center',
-                  gap: '14px 8px',
-                  paddingTop: 8,
-                  marginBottom: 16,
+                  display: 'flex',
+                  flexDirection: 'row',
+                  flexWrap: 'nowrap',
+                  overflowX: 'auto',
+                  gap: 10,
+                  padding: '14px 4px 12px',
+                  marginBottom: 12,
+                  scrollSnapType: 'x proximity',
+                  WebkitOverflowScrolling: 'touch',
                 }}
               >
                 {ALL_CARDS.map((card) => {
@@ -350,15 +416,15 @@ export function PlayerView({
                         : 'normal';
 
                   return (
-                    <PlayingCard
-                      key={card}
-                      value={card}
-                      variant={variant}
-                      size="lg"
-                      disabled={disabled}
-                      onClick={() => toggleDraftCard(card)}
-                      style={{ width: '100%', maxWidth: 82, height: 'auto', aspectRatio: '5 / 7' }}
-                    />
+                    <div key={card} style={{ scrollSnapAlign: 'center', flexShrink: 0 }}>
+                      <PlayingCard
+                        value={card}
+                        variant={variant}
+                        size="lg"
+                        disabled={disabled}
+                        onClick={() => toggleDraftCard(card)}
+                      />
+                    </div>
                   );
                 })}
               </div>
@@ -390,11 +456,22 @@ export function PlayerView({
       {/* PHASE 2: Pick 1 card to play */}
       {state.phase === 'phase2_select' && isParticipating && me.selectedTwo && (
         <div className="panel-gold" style={{ padding: 14 }}>
-          <div style={{ fontWeight: 800, fontSize: '0.96rem', color: 'var(--gold-bright)', marginBottom: 4 }}>
-            PHASE 2：勝負に使う1枚を選択
+          <div style={{ fontWeight: 800, fontSize: '0.96rem', color: 'var(--gold-bright)', marginBottom: 6 }}>
+            PHASE 2：勝負する1枚を選べ
           </div>
-          <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', marginBottom: 14 }}>
-            テーブル上の相手の2枚を見て、勝負する1枚を決めよう（残りは次R凍結）。
+          <div
+            style={{
+              fontSize: '0.82rem',
+              color: 'var(--text-primary)',
+              lineHeight: 1.6,
+              padding: '9px 12px',
+              borderRadius: 10,
+              background: 'rgba(9, 9, 15, 0.55)',
+              border: '1px solid rgba(230, 184, 76, 0.28)',
+              marginBottom: 14,
+            }}
+          >
+            勝負する1枚を選べ。最少のカードが勝利する。ただし数字がバッティングしたら得点を獲得できない。
           </div>
 
           {me.hasSelectedPhase2 ? (

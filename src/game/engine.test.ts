@@ -482,5 +482,17 @@ describe('REMOVE ONE core game engine', () => {
     // Spectator board also hides phase1 selections
     const forBoard = sanitizeStateForViewer(state, null);
     expect(forBoard.players[0].selectedTwo).toBeNull();
+
+    // After a round, frozenCard is always public while usedCards remains hidden when showCardCounting=false
+    state = playFullRound(state, {
+      p1: { two: [2, 5], choose: 2 },
+      p2: { two: [3, 6], choose: 3 },
+      p3: { two: [4, 7], choose: 4 },
+    });
+    state = advanceFromRoundResult(advanceFromReveal(state));
+
+    const bobInR2 = sanitizeStateForViewer(state, 'p2');
+    expect(bobInR2.players[0].frozenCard).toBe(5); // public!
+    expect(bobInR2.players[0].usedCards).toEqual([]); // hidden when showCardCounting=false
   });
 });

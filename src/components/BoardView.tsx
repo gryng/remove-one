@@ -13,6 +13,7 @@ import {
 import { getParticipatingPlayers } from '../game/engine';
 import { ALL_CARDS, GameState, ROUNDS_PER_SET } from '../game/types';
 import { soundEngine } from '../audio/soundEngine';
+import { GameMasterResultBoard, RoundStartOverlay } from './GameMasterPanel';
 import { TableStage3D } from './TableStage3D';
 import { TimerBadge } from './TimerBadge';
 
@@ -94,6 +95,8 @@ export function BoardView({
 
   return (
     <div style={{ maxWidth: 1280, margin: '0 auto', padding: '14px 20px 32px' }}>
+      <RoundStartOverlay state={state} />
+
       {/* Top Scoreboard Header */}
       <div
         className="panel"
@@ -174,27 +177,33 @@ export function BoardView({
           textAlign: 'center',
           marginBottom: 14,
           display: 'flex',
+          flexDirection: 'column',
           alignItems: 'center',
-          justifyContent: 'center',
-          gap: 12,
-          flexWrap: 'wrap',
+          gap: 6,
         }}
       >
-        <h2
-          style={{
-            margin: 0,
-            fontSize: 'clamp(1.1rem, 2.5vw, 1.55rem)',
-            fontWeight: 900,
-            letterSpacing: '0.04em',
-            color: state.isSuddenDeath ? '#fca5a5' : 'var(--text-primary)',
-          }}
-        >
-          {phaseTitle}
-        </h2>
-        {(state.phase === 'phase1_select' || state.phase === 'phase2_select') && (
-          <span className="badge badge-gold font-mono" style={{ fontSize: '0.86rem' }}>
-            完了 {readyCount} / {participants.length}
-          </span>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <h2
+            style={{
+              margin: 0,
+              fontSize: 'clamp(1.1rem, 2.5vw, 1.55rem)',
+              fontWeight: 900,
+              letterSpacing: '0.04em',
+              color: state.isSuddenDeath ? '#fca5a5' : 'var(--text-primary)',
+            }}
+          >
+            {phaseTitle}
+          </h2>
+          {(state.phase === 'phase1_select' || state.phase === 'phase2_select') && (
+            <span className="badge badge-gold font-mono" style={{ fontSize: '0.86rem' }}>
+              完了 {readyCount} / {participants.length}
+            </span>
+          )}
+        </div>
+        {state.phase === 'phase2_select' && (
+          <div style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
+            勝負する1枚を選べ。最少のカードが勝利する。ただし数字がバッティングしたら得点を獲得できない。
+          </div>
         )}
       </div>
 
@@ -202,6 +211,13 @@ export function BoardView({
       <div style={{ marginBottom: 16 }}>
         <TableStage3D state={state} playAudio={isHost} />
       </div>
+
+      {/* Game Master Narration & Live Standings (Round Result / Survival Check) */}
+      {(state.phase === 'round_result' || state.phase === 'survival_check') && (
+        <div style={{ marginBottom: 16 }}>
+          <GameMasterResultBoard state={state} />
+        </div>
+      )}
 
       {/* Optional Card Counting Strip (when enabled in settings) */}
       {state.settings.showCardCounting && !state.isSuddenDeath && (
