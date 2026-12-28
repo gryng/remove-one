@@ -20,12 +20,25 @@ import { CardNumber, GameSettings, GameState, PRESET_SETTINGS } from '../game/ty
 import {
   ClientToHostMessage,
   HostToClientMessage,
+  PEER_OPTIONS,
   roomCodeToPeerId,
 } from './protocol';
 
 export interface PeerHostCallbacks {
   onStateChange: (state: GameState) => void;
   onStatusChange: (status: 'connecting' | 'open' | 'error', error?: string) => void;
+}
+
+function safeSend(conn: DataConnection | undefined | null, msg: HostToClientMessage): boolean {
+  if (!conn || !conn.open) return false;
+  const dc = (conn as unknown as { dataChannel?: RTCDataChannel }).dataChannel;
+  if (dc && dc.readyState !== 'open') return false;
+  try {
+    conn.send(msg);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export class PeerHostController {
@@ -55,9 +68,7 @@ export class PeerHostController {
     this.callbacks.onStatusChange('connecting');
     const peerId = roomCodeToPeerId(this.state.roomCode);
 
-    const peer = new Peer(peerId, {
-      debug: 1,
-    });
+    const peer = new Peer(peerId, PEER_OPTIONS);
     this.peer = peer;
 
     peer.on('open', () => {
@@ -66,12 +77,38 @@ export class PeerHostController {
       this.emitState();
     });
 
+    // Automatically recover signaling connection if host tab sleeps or drops Wi-Fi briefly
+    peer.on('disconnected', () => {
+      if (this.destroyed || peer.destroyed) return;
+      setTimeout(() => {
+        if (!this.destroyed && !peer.destroyed && peer.disconnected) {
+          try {
+            peer.reconnect();
+          } catch {
+            // ignore reconnect race
+          }
+        }
+      }, 1000);
+    });
+
     peer.on('connection', (conn) => {
       this.handleConnection(conn);
     });
 
     peer.on('error', (err) => {
       if (this.destroyed) return;
+      if (err.type === 'network' || err.type === 'server-error' || err.type === 'socket-error') {
+        setTimeout(() => {
+          if (!this.destroyed && !peer.destroyed && peer.disconnected) {
+            try {
+              peer.reconnect();
+            } catch {
+              // ignore
+            }
+          }
+        }, 2000);
+        return;
+      }
       const msg =
         err.type === 'unavailable-id'
           ? 'このルームコードは既に使用中です。再作成してください。'
@@ -95,7 +132,7 @@ export class PeerHostController {
             this.state.phase !== 'lobby' &&
             !this.state.players.some((p) => p.id === msg.playerId);
           if (isNewAndInProgress) {
-            this.sendToConn(conn, {
+            safeSend(conn, {
               type: 'error',
               message: 'ゲーム進行中のため途中参加できません。',
             });
@@ -106,17 +143,37 @@ export class PeerHostController {
             this.state.players.length >= 8 &&
             !this.state.players.some((p) => p.id === msg.playerId)
           ) {
-            this.sendToConn(conn, {
+            safeSend(conn, {
               type: 'error',
               message: 'ルームが満員（最大8人）です。',
             });
             return;
           }
+
+          // Clean up any stale/zombie connection for this playerId
+          const prevConn = this.connections.get(msg.playerId);
+          if (prevConn && prevConn !== conn) {
+            this.connToPlayer.delete(prevConn);
+            try {
+              prevConn.close();
+            } catch {
+              // ignore
+            }
+          }
+
           this.connections.set(msg.playerId, conn);
           this.connToPlayer.set(conn, msg.playerId);
-          this.setState(
-            addOrReconnectPlayer(this.state, msg.playerId, msg.name, false),
-          );
+
+          const next = addOrReconnectPlayer(this.state, msg.playerId, msg.name, false);
+          if (next === this.state) {
+            // Even if state reference did not change (e.g. duplicate join retry), always reply with state!
+            safeSend(conn, {
+              type: 'state',
+              state: sanitizeStateForViewer(this.state, msg.playerId),
+            });
+          } else {
+            this.setState(next);
+          }
           break;
         }
         case 'select_phase1': {
@@ -132,7 +189,7 @@ export class PeerHostController {
           break;
         }
         case 'ping': {
-          this.sendToConn(conn, { type: 'pong' });
+          safeSend(conn, { type: 'pong' });
           break;
         }
       }
@@ -163,7 +220,7 @@ export class PeerHostController {
   public kickPlayer(playerId: string): void {
     const conn = this.connections.get(playerId);
     if (conn) {
-      this.sendToConn(conn, { type: 'kicked' });
+      safeSend(conn, { type: 'kicked' });
       conn.close();
       this.connections.delete(playerId);
       this.connToPlayer.delete(conn);
@@ -276,22 +333,10 @@ export class PeerHostController {
   private emitState(): void {
     this.callbacks.onStateChange(this.state);
     for (const [playerId, conn] of this.connections.entries()) {
-      if (conn.open) {
-        this.sendToConn(conn, {
-          type: 'state',
-          state: sanitizeStateForViewer(this.state, playerId),
-        });
-      }
-    }
-  }
-
-  private sendToConn(conn: DataConnection, msg: HostToClientMessage): void {
-    try {
-      if (conn.open) {
-        conn.send(msg);
-      }
-    } catch {
-      // ignore closed socket race
+      safeSend(conn, {
+        type: 'state',
+        state: sanitizeStateForViewer(this.state, playerId),
+      });
     }
   }
 

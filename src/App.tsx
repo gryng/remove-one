@@ -133,18 +133,18 @@ export default function App() {
           setStatusMessage('');
           setErrorMessage('');
         },
-        onStatusChange: (status: ClientConnectionStatus, err?: string) => {
+        onStatusChange: (status: ClientConnectionStatus, msg?: string) => {
           if (status === 'connecting') {
-            setStatusMessage(`ルーム ${roomCode} に接続中...`);
+            setStatusMessage(msg || `ルーム ${roomCode} に接続中...`);
             setErrorMessage('');
           } else if (status === 'connected') {
             setStatusMessage('');
             setErrorMessage('');
           } else if (status === 'reconnecting') {
-            setStatusMessage(err || '再接続中...');
+            setStatusMessage(msg || '再接続中...');
           } else if (status === 'error' || status === 'kicked') {
             setStatusMessage('');
-            setErrorMessage(err || '接続エラーが発生しました。');
+            setErrorMessage(msg || '接続エラーが発生しました。');
           }
         },
       },

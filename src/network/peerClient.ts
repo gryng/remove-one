@@ -3,6 +3,8 @@ import { CardNumber, GameState } from '../game/types';
 import {
   ClientToHostMessage,
   HostToClientMessage,
+  normalizeRoomCode,
+  PEER_OPTIONS,
   roomCodeToPeerId,
 } from './protocol';
 
@@ -15,7 +17,7 @@ export type ClientConnectionStatus =
 
 export interface PeerClientCallbacks {
   onStateChange: (state: GameState) => void;
-  onStatusChange: (status: ClientConnectionStatus, error?: string) => void;
+  onStatusChange: (status: ClientConnectionStatus, message?: string) => void;
 }
 
 export class PeerClientController {
@@ -26,7 +28,12 @@ export class PeerClientController {
   private playerName: string;
   private callbacks: PeerClientCallbacks;
   private destroyed = false;
+  private hasReceivedState = false;
+  private attemptCount = 0;
+
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private handshakeTimer: ReturnType<typeof setTimeout> | null = null;
+  private joinRetryInterval: ReturnType<typeof setInterval> | null = null;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(
@@ -35,7 +42,7 @@ export class PeerClientController {
     playerName: string,
     callbacks: PeerClientCallbacks,
   ) {
-    this.roomCode = roomCode.trim().toUpperCase();
+    this.roomCode = normalizeRoomCode(roomCode);
     this.playerId = playerId;
     this.playerName = playerName;
     this.callbacks = callbacks;
@@ -43,25 +50,46 @@ export class PeerClientController {
 
   public connect(): void {
     if (this.destroyed) return;
-    this.callbacks.onStatusChange('connecting');
+    this.clearTimers();
+    this.attemptCount += 1;
+    this.callbacks.onStatusChange(
+      'connecting',
+      `ルーム ${this.roomCode} に接続中...（サーバー接続）`,
+    );
 
-    const peer = new Peer({ debug: 1 });
+    const peer = new Peer(PEER_OPTIONS);
     this.peer = peer;
+
+    // Timeout if signaling server itself doesn't open within 9 seconds
+    this.handshakeTimer = setTimeout(() => {
+      if (!this.destroyed && !peer.open) {
+        this.scheduleReconnect('サーバーへの接続がタイムアウトしました。再試行中...');
+      }
+    }, 9000);
 
     peer.on('open', () => {
       if (this.destroyed) return;
+      this.clearHandshakeTimer();
       this.openConnectionToHost();
+    });
+
+    peer.on('disconnected', () => {
+      if (this.destroyed || peer.destroyed) return;
+      if (!this.conn?.open) {
+        this.scheduleReconnect('シグナリング接続が切れました。再接続中...');
+      }
     });
 
     peer.on('error', (err) => {
       if (this.destroyed) return;
       if (err.type === 'peer-unavailable') {
+        this.clearTimers();
         this.callbacks.onStatusChange(
           'error',
           `ルーム「${this.roomCode}」が見つかりません。ホスト画面のルームコードを確認してください。`,
         );
       } else {
-        this.scheduleReconnect(`通信エラー: ${err.message || err.type}`);
+        this.scheduleReconnect(`通信エラー (${err.type})。再接続中...`);
       }
     });
 
@@ -74,18 +102,75 @@ export class PeerClientController {
 
   private openConnectionToHost(): void {
     if (!this.peer || this.destroyed) return;
+    this.clearHandshakeTimer();
+
+    this.callbacks.onStatusChange(
+      'connecting',
+      `ルーム ${this.roomCode} とP2P接続中...`,
+    );
+
     const hostPeerId = roomCodeToPeerId(this.roomCode);
-    const conn = this.peer.connect(hostPeerId, { reliable: true });
+    // Use JSON serialization for maximum compatibility across Android Chrome / Tablet WebViews
+    const conn = this.peer.connect(hostPeerId, {
+      reliable: true,
+      serialization: 'json',
+    });
     this.conn = conn;
 
+    // Guard against silent WebRTC ICE stall (very common on mobile/Android tablets)
+    this.handshakeTimer = setTimeout(() => {
+      if (this.destroyed || this.conn !== conn) return;
+      if (!conn.open) {
+        try {
+          conn.close();
+        } catch {
+          // ignore
+        }
+        if (this.attemptCount >= 3) {
+          this.callbacks.onStatusChange(
+            'error',
+            `ルーム「${this.roomCode}」へのP2P接続が確立できませんでした。ホストと同じWi-Fiに接続しているか、ホスト画面が開いたままか確認して再試行してください。`,
+          );
+        } else {
+          this.scheduleReconnect(
+            `P2P接続に時間がかかっています（再試行 ${this.attemptCount}/3）...`,
+          );
+        }
+      }
+    }, 8500);
+
     conn.on('open', () => {
-      if (this.destroyed) return;
-      this.callbacks.onStatusChange('connected');
-      this.send({
-        type: 'join',
-        playerId: this.playerId,
-        name: this.playerName,
-      });
+      if (this.destroyed || this.conn !== conn) return;
+      this.clearHandshakeTimer();
+      this.hasReceivedState = false;
+      this.callbacks.onStatusChange('connecting', 'ルームへ参加リクエスト送信中...');
+
+      const sendJoin = () => {
+        this.send({
+          type: 'join',
+          playerId: this.playerId,
+          name: this.playerName,
+        });
+      };
+
+      sendJoin();
+
+      // Retry join every 1.5s until the first state packet arrives from host
+      let joinRetries = 0;
+      this.clearJoinRetry();
+      this.joinRetryInterval = setInterval(() => {
+        if (this.destroyed || this.hasReceivedState) {
+          this.clearJoinRetry();
+          return;
+        }
+        joinRetries += 1;
+        if (joinRetries >= 5) {
+          this.clearJoinRetry();
+          this.scheduleReconnect('ホストから応答がありません。再接続中...');
+          return;
+        }
+        sendJoin();
+      }, 1500);
     });
 
     conn.on('data', (raw) => {
@@ -94,13 +179,20 @@ export class PeerClientController {
 
       switch (msg.type) {
         case 'state':
+          this.hasReceivedState = true;
+          this.attemptCount = 0;
+          this.clearJoinRetry();
+          this.clearHandshakeTimer();
+          this.callbacks.onStatusChange('connected');
           this.callbacks.onStateChange(msg.state);
           break;
         case 'error':
+          this.clearTimers();
           this.callbacks.onStatusChange('error', msg.message);
           break;
         case 'kicked':
           this.destroyed = true;
+          this.clearTimers();
           this.callbacks.onStatusChange('kicked', 'ホストによりルームから退出されました。');
           break;
         case 'pong':
@@ -109,29 +201,39 @@ export class PeerClientController {
     });
 
     conn.on('close', () => {
-      if (this.destroyed) return;
+      if (this.destroyed || this.conn !== conn) return;
       this.scheduleReconnect('ホストとの接続が切れました。再接続中...');
     });
 
     conn.on('error', () => {
-      if (this.destroyed) return;
+      if (this.destroyed || this.conn !== conn) return;
       this.scheduleReconnect('接続エラーが発生しました。再接続中...');
     });
   }
 
   private scheduleReconnect(reason: string): void {
     if (this.destroyed || this.reconnectTimer) return;
+    this.clearHandshakeTimer();
+    this.clearJoinRetry();
     this.callbacks.onStatusChange('reconnecting', reason);
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
       if (this.destroyed) return;
-      if (this.peer && !this.peer.destroyed && this.peer.open) {
-        this.openConnectionToHost();
-      } else {
-        this.peer?.destroy();
-        this.connect();
+      // Full clean peer recreate is far more reliable on Android after ICE stall
+      try {
+        this.conn?.close();
+      } catch {
+        // ignore
       }
-    }, 2500);
+      this.conn = null;
+      try {
+        this.peer?.destroy();
+      } catch {
+        // ignore
+      }
+      this.peer = null;
+      this.connect();
+    }, 2000);
   }
 
   public selectPhase1(cards: [CardNumber, CardNumber]): void {
@@ -152,7 +254,8 @@ export class PeerClientController {
 
   private send(msg: ClientToHostMessage): void {
     try {
-      if (this.conn?.open) {
+      const dc = (this.conn as unknown as { dataChannel?: RTCDataChannel } | null)?.dataChannel;
+      if (this.conn?.open && (!dc || dc.readyState === 'open')) {
         this.conn.send(msg);
       }
     } catch {
@@ -160,8 +263,23 @@ export class PeerClientController {
     }
   }
 
-  public destroy(): void {
-    this.destroyed = true;
+  private clearHandshakeTimer(): void {
+    if (this.handshakeTimer) {
+      clearTimeout(this.handshakeTimer);
+      this.handshakeTimer = null;
+    }
+  }
+
+  private clearJoinRetry(): void {
+    if (this.joinRetryInterval) {
+      clearInterval(this.joinRetryInterval);
+      this.joinRetryInterval = null;
+    }
+  }
+
+  private clearTimers(): void {
+    this.clearHandshakeTimer();
+    this.clearJoinRetry();
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -170,9 +288,22 @@ export class PeerClientController {
       clearInterval(this.pingTimer);
       this.pingTimer = null;
     }
-    this.conn?.close();
+  }
+
+  public destroy(): void {
+    this.destroyed = true;
+    this.clearTimers();
+    try {
+      this.conn?.close();
+    } catch {
+      // ignore
+    }
     this.conn = null;
-    this.peer?.destroy();
+    try {
+      this.peer?.destroy();
+    } catch {
+      // ignore
+    }
     this.peer = null;
   }
 }

@@ -2,8 +2,37 @@ import { CardNumber, GameState } from '../game/types';
 
 export const PEER_PREFIX = 'remove-one-room-';
 
+export const ICE_SERVERS: RTCIceServer[] = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'stun:stun2.l.google.com:19302' },
+  { urls: 'stun:stun.cloudflare.com:3478' },
+];
+
+export const PEER_OPTIONS = {
+  debug: 1,
+  config: {
+    iceServers: ICE_SERVERS,
+    iceCandidatePoolSize: 4,
+  },
+};
+
+/**
+ * Normalizes room code input (converts full-width alphanumerics from Japanese Android IMEs,
+ * strips spaces/symbols, uppercases).
+ */
+export function normalizeRoomCode(raw: string): string {
+  return raw
+    .replace(/[Ａ-Ｚａ-ｚ０-９]/g, (ch) =>
+      String.fromCharCode(ch.charCodeAt(0) - 0xfee0),
+    )
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, 6);
+}
+
 export function roomCodeToPeerId(roomCode: string): string {
-  return `${PEER_PREFIX}${roomCode.trim().toUpperCase()}`;
+  return `${PEER_PREFIX}${normalizeRoomCode(roomCode)}`;
 }
 
 export function generateRoomCode(): string {

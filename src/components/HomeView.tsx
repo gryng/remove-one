@@ -7,6 +7,7 @@ import {
   Smartphone,
 } from 'lucide-react';
 import { PlayingCard } from './PlayingCard';
+import { normalizeRoomCode } from '../network/protocol';
 
 interface HomeViewProps {
   initialRoomCode: string;
@@ -219,10 +220,13 @@ export function HomeView({
               <input
                 type="text"
                 value={roomCode}
-                onChange={(e) => setRoomCode(e.target.value.toUpperCase().slice(0, 6))}
+                onChange={(e) => setRoomCode(normalizeRoomCode(e.target.value))}
                 placeholder="A7K9"
                 maxLength={6}
                 autoCapitalize="characters"
+                autoCorrect="off"
+                autoComplete="off"
+                spellCheck={false}
                 className="font-mono"
                 style={{
                   width: '100%',
