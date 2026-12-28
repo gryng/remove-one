@@ -1,5 +1,12 @@
 import { useState } from 'react';
-import { Monitor, Smartphone, Sparkles, ShieldAlert, ArrowRight } from 'lucide-react';
+import {
+  ArrowRight,
+  BookOpen,
+  ChevronDown,
+  Monitor,
+  Smartphone,
+} from 'lucide-react';
+import { PlayingCard } from './PlayingCard';
 
 interface HomeViewProps {
   initialRoomCode: string;
@@ -14,10 +21,11 @@ export function HomeView({
   onCreateRoom,
   onJoinRoom,
 }: HomeViewProps) {
-  const [mode, setMode] = useState<'join' | 'host'>(initialRoomCode ? 'join' : 'join');
+  const [mode, setMode] = useState<'join' | 'host'>('join');
   const [roomCode, setRoomCode] = useState(initialRoomCode);
   const [playerName, setPlayerName] = useState(initialPlayerName);
   const [hostAlsoPlays, setHostAlsoPlays] = useState(false);
+  const [rulesOpen, setRulesOpen] = useState(false);
 
   const handleJoinSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -41,32 +49,95 @@ export function HomeView({
         flexDirection: 'column',
         alignItems: 'center',
         justifyContent: 'center',
-        padding: '24px 16px 40px',
+        padding: '44px 20px 56px',
       }}
     >
-      <div style={{ width: '100%', maxWidth: 480 }}>
-        {/* Header / Logo */}
-        <div style={{ textAlign: 'center', marginBottom: 28 }}>
-          <div className="badge badge-gold" style={{ marginBottom: 12 }}>
-            <Sparkles size={13} />
-            PRISON MATCH — REALTIME PARTY GAME
+      <div className="soft-fade-in" style={{ width: '100%', maxWidth: 420 }}>
+        {/* Hero Visual: Floating Tactile Cards & Clean Title */}
+        <div style={{ textAlign: 'center', marginBottom: 40 }}>
+          {/* Decorative floating card fan */}
+          <div
+            style={{
+              position: 'relative',
+              height: 82,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              marginBottom: 24,
+            }}
+          >
+            <div
+              className="hero-card-float"
+              style={
+                {
+                  position: 'absolute',
+                  marginRight: 76,
+                  '--card-rot': '-14deg',
+                  animationDelay: '0s',
+                } as React.CSSProperties
+              }
+            >
+              <PlayingCard value={2} variant="normal" size="sm" />
+            </div>
+            <div
+              className="hero-card-float"
+              style={
+                {
+                  position: 'relative',
+                  zIndex: 2,
+                  '--card-rot': '0deg',
+                  animationDelay: '0.8s',
+                } as React.CSSProperties
+              }
+            >
+              <PlayingCard variant="facedown" size="sm" />
+            </div>
+            <div
+              className="hero-card-float"
+              style={
+                {
+                  position: 'absolute',
+                  marginLeft: 76,
+                  '--card-rot': '14deg',
+                  animationDelay: '1.6s',
+                } as React.CSSProperties
+              }
+            >
+              <PlayingCard value={7} variant="selected" size="sm" />
+            </div>
           </div>
+
           <h1
-            className="font-display"
+            className="font-display hero-title-shimmer"
             style={{
               margin: 0,
-              fontSize: 'clamp(2.1rem, 8vw, 3.1rem)',
+              fontSize: 'clamp(2.25rem, 9vw, 3.2rem)',
               fontWeight: 900,
-              letterSpacing: '0.1em',
-              background: 'linear-gradient(180deg, #fff5d6 0%, #e6b84c 55%, #a8741a 100%)',
-              WebkitBackgroundClip: 'text',
-              WebkitTextFillColor: 'transparent',
+              letterSpacing: '0.14em',
+              lineHeight: 1.1,
             }}
           >
             REMOVE ONE
           </h1>
-          <p style={{ margin: '8px 0 0', color: 'var(--text-secondary)', fontSize: '0.92rem' }}>
-            2枚を公開し、1枚を捨てて、誰とも被らない最小の数字を狙え。
+
+          <div
+            style={{
+              width: 48,
+              height: 1.5,
+              margin: '16px auto 12px',
+              background: 'linear-gradient(90deg, transparent, rgba(230,184,76,0.6), transparent)',
+            }}
+          />
+
+          <p
+            style={{
+              margin: 0,
+              color: 'var(--text-secondary)',
+              fontSize: '0.88rem',
+              letterSpacing: '0.08em',
+            }}
+          >
+            2枚から1枚を選ぶ心理戦
           </p>
         </div>
 
@@ -75,12 +146,12 @@ export function HomeView({
           style={{
             display: 'grid',
             gridTemplateColumns: '1fr 1fr',
-            gap: 8,
-            padding: 6,
-            background: 'var(--bg-surface)',
+            gap: 6,
+            padding: 5,
+            background: 'rgba(18, 19, 29, 0.85)',
             border: '1px solid var(--border-subtle)',
             borderRadius: 14,
-            marginBottom: 18,
+            marginBottom: 20,
           }}
         >
           <button
@@ -90,18 +161,18 @@ export function HomeView({
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              gap: 8,
-              padding: '12px 10px',
+              gap: 7,
+              padding: '11px 10px',
               borderRadius: 10,
               fontWeight: 700,
-              fontSize: '0.92rem',
+              fontSize: '0.9rem',
               background: mode === 'join' ? 'var(--gold-dim)' : 'transparent',
               color: mode === 'join' ? 'var(--gold-bright)' : 'var(--text-secondary)',
               border: mode === 'join' ? '1px solid rgba(230,184,76,0.4)' : '1px solid transparent',
             }}
           >
-            <Smartphone size={17} />
-            スマホで参加
+            <Smartphone size={16} />
+            参加する
           </button>
           <button
             type="button"
@@ -110,41 +181,46 @@ export function HomeView({
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              gap: 8,
-              padding: '12px 10px',
+              gap: 7,
+              padding: '11px 10px',
               borderRadius: 10,
               fontWeight: 700,
-              fontSize: '0.92rem',
+              fontSize: '0.9rem',
               background: mode === 'host' ? 'var(--gold-dim)' : 'transparent',
               color: mode === 'host' ? 'var(--gold-bright)' : 'var(--text-secondary)',
               border: mode === 'host' ? '1px solid rgba(230,184,76,0.4)' : '1px solid transparent',
             }}
           >
-            <Monitor size={17} />
-            ルームを作成
+            <Monitor size={16} />
+            ルーム作成
           </button>
         </div>
 
-        {/* Main Card */}
+        {/* Main Form Card */}
         {mode === 'join' ? (
-          <form onSubmit={handleJoinSubmit} className="panel" style={{ padding: 22 }}>
-            <div style={{ marginBottom: 16 }}>
+          <form
+            onSubmit={handleJoinSubmit}
+            className="panel"
+            style={{ padding: '26px 24px', display: 'flex', flexDirection: 'column', gap: 18 }}
+          >
+            <div>
               <label
                 style={{
                   display: 'block',
-                  fontSize: '0.82rem',
+                  fontSize: '0.78rem',
                   fontWeight: 700,
-                  color: 'var(--text-secondary)',
-                  marginBottom: 6,
+                  color: 'var(--text-muted)',
+                  letterSpacing: '0.06em',
+                  marginBottom: 8,
                 }}
               >
-                ルームコード（4文字）
+                ROOM CODE
               </label>
               <input
                 type="text"
                 value={roomCode}
                 onChange={(e) => setRoomCode(e.target.value.toUpperCase().slice(0, 6))}
-                placeholder="例: A7K9"
+                placeholder="A7K9"
                 maxLength={6}
                 autoCapitalize="characters"
                 className="font-mono"
@@ -155,31 +231,32 @@ export function HomeView({
                   border: '1px solid var(--border-strong)',
                   background: 'var(--bg-base)',
                   color: 'var(--gold-bright)',
-                  fontSize: '1.3rem',
+                  fontSize: '1.35rem',
                   fontWeight: 800,
-                  letterSpacing: '0.2em',
+                  letterSpacing: '0.24em',
                   textAlign: 'center',
                 }}
               />
             </div>
 
-            <div style={{ marginBottom: 20 }}>
+            <div>
               <label
                 style={{
                   display: 'block',
-                  fontSize: '0.82rem',
+                  fontSize: '0.78rem',
                   fontWeight: 700,
-                  color: 'var(--text-secondary)',
-                  marginBottom: 6,
+                  color: 'var(--text-muted)',
+                  letterSpacing: '0.06em',
+                  marginBottom: 8,
                 }}
               >
-                プレイヤー名
+                PLAYER NAME
               </label>
               <input
                 type="text"
                 value={playerName}
                 onChange={(e) => setPlayerName(e.target.value.slice(0, 14))}
-                placeholder="ニックネームを入力"
+                placeholder="ニックネーム"
                 maxLength={14}
                 style={{
                   width: '100%',
@@ -190,6 +267,7 @@ export function HomeView({
                   color: 'var(--text-primary)',
                   fontSize: '1rem',
                   fontWeight: 600,
+                  textAlign: 'center',
                 }}
               />
             </div>
@@ -200,82 +278,79 @@ export function HomeView({
               disabled={!roomCode.trim() || !playerName.trim()}
               style={{
                 width: '100%',
+                marginTop: 4,
+                padding: '14px 20px',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 gap: 8,
               }}
             >
-              ルームに参加する
-              <ArrowRight size={18} />
+              参加する
+              <ArrowRight size={17} />
             </button>
           </form>
         ) : (
-          <form onSubmit={handleHostSubmit} className="panel-gold" style={{ padding: 22 }}>
-            <p style={{ margin: '0 0 16px', fontSize: '0.9rem', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
-              PC・タブレット・TVを<strong style={{ color: 'var(--text-primary)' }}>電光掲示板</strong>としてルームを開設します。参加者はQRコードからアカウント不要ですぐに参加できます。
+          <form
+            onSubmit={handleHostSubmit}
+            className="panel-gold"
+            style={{ padding: '26px 24px', display: 'flex', flexDirection: 'column', gap: 18 }}
+          >
+            <p
+              style={{
+                margin: 0,
+                fontSize: '0.88rem',
+                color: 'var(--text-secondary)',
+                textAlign: 'center',
+                lineHeight: 1.6,
+              }}
+            >
+              共有モニター用の電光掲示板を開設します
             </p>
 
             <label
               style={{
                 display: 'flex',
-                alignItems: 'flex-start',
+                alignItems: 'center',
+                justifyContent: 'center',
                 gap: 10,
                 padding: '12px 14px',
                 borderRadius: 12,
                 background: 'rgba(255,255,255,0.04)',
                 border: '1px solid var(--border-subtle)',
-                marginBottom: 16,
                 cursor: 'pointer',
+                fontSize: '0.88rem',
+                fontWeight: 600,
               }}
             >
               <input
                 type="checkbox"
                 checked={hostAlsoPlays}
                 onChange={(e) => setHostAlsoPlays(e.target.checked)}
-                style={{ marginTop: 3, width: 17, height: 17, accentColor: 'var(--gold)' }}
+                style={{ width: 16, height: 16, accentColor: 'var(--gold)' }}
               />
-              <div>
-                <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>
-                  ホスト端末もプレイヤーとして参加する
-                </div>
-                <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 2 }}>
-                  共有モニターがないときや、スマホだけで遊びたいときにON
-                </div>
-              </div>
+              この端末もプレイヤーとして参加する
             </label>
 
             {hostAlsoPlays && (
-              <div style={{ marginBottom: 18 }}>
-                <label
-                  style={{
-                    display: 'block',
-                    fontSize: '0.82rem',
-                    fontWeight: 700,
-                    color: 'var(--text-secondary)',
-                    marginBottom: 6,
-                  }}
-                >
-                  ホストのプレイヤー名
-                </label>
-                <input
-                  type="text"
-                  value={playerName}
-                  onChange={(e) => setPlayerName(e.target.value.slice(0, 14))}
-                  placeholder="あなたの名前を入力"
-                  maxLength={14}
-                  style={{
-                    width: '100%',
-                    padding: '12px 14px',
-                    borderRadius: 12,
-                    border: '1px solid var(--border-strong)',
-                    background: 'var(--bg-base)',
-                    color: 'var(--text-primary)',
-                    fontSize: '1rem',
-                    fontWeight: 600,
-                  }}
-                />
-              </div>
+              <input
+                type="text"
+                value={playerName}
+                onChange={(e) => setPlayerName(e.target.value.slice(0, 14))}
+                placeholder="あなたの名前"
+                maxLength={14}
+                style={{
+                  width: '100%',
+                  padding: '13px 16px',
+                  borderRadius: 12,
+                  border: '1px solid var(--border-strong)',
+                  background: 'var(--bg-base)',
+                  color: 'var(--text-primary)',
+                  fontSize: '1rem',
+                  fontWeight: 600,
+                  textAlign: 'center',
+                }}
+              />
             )}
 
             <button
@@ -284,49 +359,66 @@ export function HomeView({
               disabled={hostAlsoPlays && !playerName.trim()}
               style={{
                 width: '100%',
+                padding: '14px 20px',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 gap: 8,
               }}
             >
-              <Monitor size={18} />
-              電光掲示板ルームを作成する
+              <Monitor size={17} />
+              ルームを作成
             </button>
           </form>
         )}
 
-        {/* Quick Rule Summary */}
-        <div
-          className="panel"
-          style={{
-            marginTop: 18,
-            padding: '16px 18px',
-            fontSize: '0.83rem',
-            color: 'var(--text-secondary)',
-            lineHeight: 1.65,
-          }}
-        >
-          <div
+        {/* Collapsible Rules Accordion */}
+        <div style={{ marginTop: 24, textAlign: 'center' }}>
+          <button
+            type="button"
+            className="btn-ghost"
+            onClick={() => setRulesOpen((prev) => !prev)}
             style={{
-              display: 'flex',
+              display: 'inline-flex',
               alignItems: 'center',
               gap: 6,
-              color: 'var(--gold)',
-              fontWeight: 700,
-              marginBottom: 6,
+              fontSize: '0.84rem',
+              color: rulesOpen ? 'var(--gold-bright)' : 'var(--text-muted)',
+              padding: '8px 14px',
             }}
           >
-            <ShieldAlert size={15} />
-            基本ルール（3〜8人推奨）
-          </div>
-          <ul style={{ margin: 0, paddingLeft: 18 }}>
-            <li>全員 <strong>1〜8</strong> の手札から <strong>2枚</strong> を選んで一斉公開。</li>
-            <li>全員の2枚を見てから、勝負に使う <strong>1枚</strong> を秘密裏に選択。</li>
-            <li><strong>被った数字は無効</strong>。誰とも被らない <strong>最小の数字</strong> が勝者（数字分のpt＋勝利トークン獲得）。</li>
-            <li>使った1枚は捨て札、除いた1枚は<strong>次の1Rだけ凍結</strong>。6Rで手札リセット。</li>
-            <li>3Rごとにポイント1位が勝ち抜け。最後まで残った1人が敗者！</li>
-          </ul>
+            <BookOpen size={15} />
+            ルールを見る
+            <ChevronDown
+              size={15}
+              style={{
+                transform: rulesOpen ? 'rotate(180deg)' : 'rotate(0deg)',
+                transition: 'transform 0.2s ease',
+              }}
+            />
+          </button>
+
+          {rulesOpen && (
+            <div
+              className="panel soft-fade-in"
+              style={{
+                marginTop: 10,
+                padding: '18px 20px',
+                textAlign: 'left',
+                fontSize: '0.83rem',
+                color: 'var(--text-secondary)',
+                lineHeight: 1.75,
+              }}
+            >
+              <ul style={{ margin: 0, paddingLeft: 18 }}>
+                <li>手札 <strong>1〜8</strong> から <strong>2枚</strong> を選び一斉公開。</li>
+                <li>全員の2枚を見て、勝負に使う <strong>1枚</strong> を秘密裏に選択。</li>
+                <li><strong>被った数字は無効</strong>。単独最小の数字が勝利（数字pt＋トークン）。</li>
+                <li>使った1枚は捨て札、除いた1枚は<strong>次Rのみ凍結</strong>。6Rで手札リセット。</li>
+                <li>3Rごとに1位が勝ち抜け。最後の1人が脱落。</li>
+              </ul>
+            </div>
+          )}
         </div>
       </div>
     </div>

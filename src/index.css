@@ -803,6 +803,46 @@ button.pcard-normal:hover:not(:disabled) {
   transition: opacity 0.35s ease;
 }
 
+/* ===== Home Hero Subtle Animations ===== */
+@keyframes heroFloatSlow {
+  0%, 100% { transform: translateY(0px) rotate(var(--card-rot, 0deg)); }
+  50% { transform: translateY(-7px) rotate(var(--card-rot, 0deg)); }
+}
+
+@keyframes titleShimmer {
+  0% { background-position: -180% center; }
+  100% { background-position: 180% center; }
+}
+
+@keyframes softFadeIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.hero-card-float {
+  animation: heroFloatSlow 5.2s ease-in-out infinite;
+}
+
+.hero-title-shimmer {
+  background: linear-gradient(
+    110deg,
+    #c6932a 0%,
+    #f6dc8d 35%,
+    #fff9e6 50%,
+    #e6b84c 65%,
+    #a8741a 100%
+  );
+  background-size: 220% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: titleShimmer 7s linear infinite;
+}
+
+.soft-fade-in {
+  animation: softFadeIn 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 /* Badge pills */
 .badge {
   display: inline-flex;
