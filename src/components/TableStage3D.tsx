@@ -11,6 +11,8 @@ interface TableStage3DProps {
   viewerPlayerId?: string | null;
   playAudio?: boolean;
   compact?: boolean;
+  /** Stretch to fill parent flex container (for single-screen host scoreboard). */
+  fillHeight?: boolean;
 }
 
 interface SeatPosition {
@@ -29,6 +31,7 @@ export function TableStage3D({
   viewerPlayerId = null,
   playAudio = false,
   compact = false,
+  fillHeight = false,
 }: TableStage3DProps) {
   // 5-stage dramatic showdown choreography during phase2_reveal
   const [revealPhase, setRevealPhase] = useState<RevealStagePhase>('tension');
@@ -318,13 +321,22 @@ export function TableStage3D({
   const outcomeBanner = renderOutcomeBanner();
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: compact ? 8 : 12 }}>
+    <div
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: compact ? 6 : 10,
+        ...(fillHeight ? { flex: 1, minHeight: 0, height: '100%' } : {}),
+      }}
+    >
       {/* Main 3D Oval Table Stage (completely free of center banners so cards are NEVER obstructed) */}
       <div
         className="stage-3d-wrapper"
-        style={{
-          height: compact ? 330 : 'clamp(510px, 65vh, 660px)',
-        }}
+        style={
+          fillHeight
+            ? { flex: 1, minHeight: 260 }
+            : { height: compact ? 245 : 'clamp(460px, 60vh, 620px)' }
+        }
       >
         {/* Overhead Volumetric Spotlight */}
         <div

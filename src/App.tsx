@@ -3,8 +3,11 @@ import { AlertTriangle, Loader2, Monitor, Smartphone } from 'lucide-react';
 import { CardNumber, GameSettings, GameState } from './game/types';
 import { sanitizeStateForViewer } from './game/engine';
 import {
+  clearHostSession,
   generateRoomCode,
   getOrCreateLocalPlayerId,
+  loadHostSession,
+  saveHostSession,
 } from './network/protocol';
 import { PeerHostController } from './network/peerHost';
 import { ClientConnectionStatus, PeerClientController } from './network/peerClient';
@@ -46,9 +49,78 @@ export default function App() {
   const localPlayerIdRef = useRef<string>(getOrCreateLocalPlayerId());
   const hostRef = useRef<PeerHostController | null>(null);
   const clientRef = useRef<PeerClientController | null>(null);
+  const hostJoinedRef = useRef<boolean>(false);
+  const hostViewTabRef = useRef<'board' | 'player'>('board');
+
+  hostJoinedRef.current = hostJoinedAsPlayer;
+  hostViewTabRef.current = hostViewTab;
 
   const initialRoomCode = getRoomCodeFromUrl();
   const initialPlayerName = getSavedPlayerName();
+
+  // Unlock Web Audio API on the very first user interaction so sound effects play from round 1
+  useEffect(() => {
+    const unlockAudio = () => {
+      soundEngine.unlock();
+    };
+    window.addEventListener('pointerdown', unlockAudio, { passive: true });
+    window.addEventListener('keydown', unlockAudio, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlockAudio);
+      window.removeEventListener('keydown', unlockAudio);
+    };
+  }, []);
+
+  // Auto-restore host room if the host accidentally reloads the page
+  useEffect(() => {
+    if (initialRoomCode) return;
+    const saved = loadHostSession();
+    if (!saved) return;
+
+    const host = new PeerHostController(
+      saved.state.roomCode,
+      {
+        onStateChange: (next) => {
+          setGameState(next);
+          saveHostSession({
+            state: next,
+            hostJoinedAsPlayer: hostJoinedRef.current,
+            hostViewTab: hostViewTabRef.current,
+          });
+        },
+        onStatusChange: (status, err) => {
+          if (status === 'connecting') {
+            setStatusMessage('リロードからルームを復帰中...');
+          } else if (status === 'open') {
+            setStatusMessage('');
+            setErrorMessage('');
+          } else if (status === 'error') {
+            setErrorMessage(err || 'ルームの復帰に失敗しました。');
+          }
+        },
+      },
+      saved.state.settings,
+      saved.state,
+    );
+
+    hostRef.current = host;
+    setRole('host');
+    setHostJoinedAsPlayer(saved.hostJoinedAsPlayer);
+    setHostViewTab(saved.hostViewTab);
+    setGameState(host.getState());
+    host.start();
+  }, [initialRoomCode]);
+
+  // Persist host UI tab changes too
+  useEffect(() => {
+    if (role === 'host' && gameState) {
+      saveHostSession({
+        state: gameState,
+        hostJoinedAsPlayer,
+        hostViewTab,
+      });
+    }
+  }, [role, gameState, hostJoinedAsPlayer, hostViewTab]);
 
   // Clean up PeerJS connections on unmount
   useEffect(() => {
@@ -59,11 +131,13 @@ export default function App() {
   }, []);
 
   const handleToggleMute = () => {
+    soundEngine.unlock();
     const next = soundEngine.toggleMute();
     setMuted(next);
   };
 
-  const cleanupSession = () => {
+  const cleanupSession = (clearSavedHost = true) => {
+    if (clearSavedHost) clearHostSession();
     hostRef.current?.destroy();
     hostRef.current = null;
     clientRef.current?.destroy();
@@ -77,7 +151,8 @@ export default function App() {
   };
 
   const handleCreateRoom = (asHostPlayer: boolean, hostName: string) => {
-    cleanupSession();
+    soundEngine.unlock();
+    cleanupSession(true);
     const roomCode = generateRoomCode();
     if (hostName) {
       try {
@@ -90,6 +165,11 @@ export default function App() {
     const host = new PeerHostController(roomCode, {
       onStateChange: (next) => {
         setGameState(next);
+        saveHostSession({
+          state: next,
+          hostJoinedAsPlayer: hostJoinedRef.current,
+          hostViewTab: hostViewTabRef.current,
+        });
       },
       onStatusChange: (status, err) => {
         if (status === 'connecting') {
@@ -111,12 +191,19 @@ export default function App() {
     if (asHostPlayer) {
       host.joinAsHostPlayer(localPlayerIdRef.current, hostName || 'ホスト');
     }
-    setGameState(host.getState());
+    const initialState = host.getState();
+    setGameState(initialState);
+    saveHostSession({
+      state: initialState,
+      hostJoinedAsPlayer: asHostPlayer,
+      hostViewTab: asHostPlayer ? 'player' : 'board',
+    });
     host.start();
   };
 
   const handleJoinRoom = (roomCode: string, playerName: string) => {
-    cleanupSession();
+    soundEngine.unlock();
+    cleanupSession(true);
     try {
       localStorage.setItem('remove_one_player_name', playerName);
     } catch {
@@ -156,6 +243,7 @@ export default function App() {
   };
 
   const handleToggleHostPlayer = (join: boolean, name?: string) => {
+    soundEngine.unlock();
     if (!hostRef.current) return;
     if (join) {
       const finalName = (name || 'ホスト').trim();
@@ -177,11 +265,27 @@ export default function App() {
     hostRef.current?.updateSettings(partial);
   };
 
+  const handleDraftPhase1 = (cards: CardNumber[]) => {
+    if (role === 'host') {
+      hostRef.current?.localDraftPhase1(localPlayerIdRef.current, cards);
+    } else if (role === 'guest') {
+      clientRef.current?.draftPhase1(cards);
+    }
+  };
+
   const handleSelectPhase1 = (cards: [CardNumber, CardNumber]) => {
     if (role === 'host') {
       hostRef.current?.localSelectPhase1(localPlayerIdRef.current, cards);
     } else if (role === 'guest') {
       clientRef.current?.selectPhase1(cards);
+    }
+  };
+
+  const handleDraftPhase2 = (chosenCard: CardNumber | null) => {
+    if (role === 'host') {
+      hostRef.current?.localDraftPhase2(localPlayerIdRef.current, chosenCard);
+    } else if (role === 'guest') {
+      clientRef.current?.draftPhase2(chosenCard);
     }
   };
 
@@ -222,7 +326,7 @@ export default function App() {
             <>
               <AlertTriangle size={36} color="#ef4444" style={{ marginBottom: 12 }} />
               <div style={{ fontWeight: 700, marginBottom: 16, lineHeight: 1.5 }}>{errorMessage}</div>
-              <button type="button" className="btn-primary" onClick={cleanupSession}>
+              <button type="button" className="btn-primary" onClick={() => cleanupSession(true)}>
                 トップへ戻る
               </button>
             </>
@@ -230,7 +334,7 @@ export default function App() {
             <>
               <Loader2 size={36} color="var(--gold)" style={{ marginBottom: 12, animation: 'spin 1s linear infinite' }} />
               <div style={{ fontWeight: 700, marginBottom: 16 }}>{statusMessage || '接続中...'}</div>
-              <button type="button" className="btn-ghost" onClick={cleanupSession}>
+              <button type="button" className="btn-ghost" onClick={() => cleanupSession(true)}>
                 キャンセル
               </button>
             </>
@@ -248,11 +352,11 @@ export default function App() {
       {(statusMessage || errorMessage) && (
         <div
           style={{
-            padding: '10px 16px',
+            padding: '8px 16px',
             background: errorMessage ? 'rgba(239, 68, 68, 0.25)' : 'rgba(230, 184, 76, 0.18)',
             borderBottom: '1px solid var(--border-subtle)',
             textAlign: 'center',
-            fontSize: '0.86rem',
+            fontSize: '0.84rem',
             fontWeight: 700,
             color: errorMessage ? '#fecaca' : 'var(--gold-bright)',
           }}
@@ -271,7 +375,7 @@ export default function App() {
             background: 'rgba(9, 9, 15, 0.92)',
             backdropFilter: 'blur(8px)',
             borderBottom: '1px solid var(--border-subtle)',
-            padding: '8px 14px',
+            padding: '6px 14px',
             display: 'flex',
             justifyContent: 'center',
             gap: 8,
@@ -284,15 +388,15 @@ export default function App() {
               display: 'inline-flex',
               alignItems: 'center',
               gap: 6,
-              padding: '7px 14px',
+              padding: '6px 14px',
               borderRadius: 999,
               fontWeight: 700,
-              fontSize: '0.84rem',
+              fontSize: '0.82rem',
               background: hostViewTab === 'player' ? 'var(--gold)' : 'var(--bg-elevated)',
               color: hostViewTab === 'player' ? '#09090f' : 'var(--text-secondary)',
             }}
           >
-            <Smartphone size={15} />
+            <Smartphone size={14} />
             自分の手札
           </button>
           <button
@@ -302,15 +406,15 @@ export default function App() {
               display: 'inline-flex',
               alignItems: 'center',
               gap: 6,
-              padding: '7px 14px',
+              padding: '6px 14px',
               borderRadius: 999,
               fontWeight: 700,
-              fontSize: '0.84rem',
+              fontSize: '0.82rem',
               background: hostViewTab === 'board' ? 'var(--gold)' : 'var(--bg-elevated)',
               color: hostViewTab === 'board' ? '#09090f' : 'var(--text-secondary)',
             }}
           >
-            <Monitor size={15} />
+            <Monitor size={14} />
             電光掲示板・進行管理
           </button>
         </div>
@@ -324,17 +428,20 @@ export default function App() {
           localPlayerId={isHost && !hostJoinedAsPlayer ? null : localPlayerIdRef.current}
           hostJoinedAsPlayer={hostJoinedAsPlayer}
           onUpdateSettings={handleUpdateSettings}
-          onStartGame={() => hostRef.current?.startGame()}
+          onStartGame={() => {
+            soundEngine.unlock();
+            hostRef.current?.startGame();
+          }}
           onKickPlayer={(id) => hostRef.current?.kickPlayer(id)}
           onToggleHostPlayer={handleToggleHostPlayer}
-          onLeaveRoom={cleanupSession}
+          onLeaveRoom={() => cleanupSession(true)}
         />
       ) : gameState.phase === 'finished' ? (
         <PostGameLog
           state={gameState}
           isHost={isHost}
           onPlayAgain={() => hostRef.current?.resetToLobby()}
-          onLeaveRoom={cleanupSession}
+          onLeaveRoom={() => cleanupSession(true)}
         />
       ) : isHost && (!hostJoinedAsPlayer || hostViewTab === 'board') ? (
         <BoardView
@@ -342,15 +449,23 @@ export default function App() {
           isHost
           muted={muted}
           onToggleMute={handleToggleMute}
-          onHostAdvance={() => hostRef.current?.hostAdvance()}
-          onForceSubmit={() => hostRef.current?.forceSubmitRemaining()}
+          onHostAdvance={() => {
+            soundEngine.unlock();
+            hostRef.current?.hostAdvance();
+          }}
+          onForceSubmit={() => {
+            soundEngine.unlock();
+            hostRef.current?.forceSubmitRemaining();
+          }}
           onResetToLobby={() => hostRef.current?.resetToLobby()}
         />
       ) : (
         <PlayerView
           state={sanitizeStateForViewer(gameState, localPlayerIdRef.current)}
           playerId={localPlayerIdRef.current}
+          onDraftPhase1={handleDraftPhase1}
           onSelectPhase1={handleSelectPhase1}
+          onDraftPhase2={handleDraftPhase2}
           onSelectPhase2={handleSelectPhase2}
         />
       )}

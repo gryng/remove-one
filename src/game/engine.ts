@@ -295,14 +295,21 @@ export function selectPhase2Card(
   return nextState;
 }
 
+export interface DraftSelections {
+  phase1?: Record<string, CardNumber[]>;
+  phase2?: Record<string, CardNumber | null>;
+}
+
 /**
- * Auto-selects random valid cards for any participating player who has not yet submitted.
+ * Auto-submits cards for any participating player who has not yet confirmed.
+ * Prefers the player's currently highlighted draft cards if valid, falling back to random.
  * Used on timer expiration or host force-advance.
  */
 export function forceSubmitRemaining(
   state: GameState,
   now = Date.now(),
   rng: RngFn = Math.random,
+  drafts?: DraftSelections,
 ): GameState {
   let current = state;
   const participants = getParticipatingPlayers(current);
@@ -312,19 +319,34 @@ export function forceSubmitRemaining(
       if (!p.hasSelectedPhase1) {
         const available = getAvailableCards(p, current.isSuddenDeath);
         if (available.length >= 2) {
-          const pool = [...available];
-          const idx1 = Math.floor(rng() * pool.length);
-          const first = pool.splice(idx1, 1)[0];
-          const idx2 = Math.floor(rng() * pool.length);
-          const second = pool[idx2];
-          current = selectPhase1Cards(current, p.id, [first, second], now);
+          const validDraft = (drafts?.phase1?.[p.id] ?? []).filter(
+            (c, i, arr) => available.includes(c) && arr.indexOf(c) === i,
+          );
+          if (validDraft.length >= 2) {
+            current = selectPhase1Cards(current, p.id, [validDraft[0], validDraft[1]], now);
+          } else if (validDraft.length === 1) {
+            const rest = available.filter((c) => c !== validDraft[0]);
+            const second = rest[Math.floor(rng() * rest.length)];
+            current = selectPhase1Cards(current, p.id, [validDraft[0], second], now);
+          } else {
+            const pool = [...available];
+            const idx1 = Math.floor(rng() * pool.length);
+            const first = pool.splice(idx1, 1)[0];
+            const idx2 = Math.floor(rng() * pool.length);
+            const second = pool[idx2];
+            current = selectPhase1Cards(current, p.id, [first, second], now);
+          }
         }
       }
     }
   } else if (current.phase === 'phase2_select') {
     for (const p of participants) {
       if (!p.hasSelectedPhase2 && p.selectedTwo) {
-        const pick = p.selectedTwo[rng() < 0.5 ? 0 : 1];
+        const draftPick = drafts?.phase2?.[p.id] ?? null;
+        const pick =
+          draftPick !== null && p.selectedTwo.includes(draftPick)
+            ? draftPick
+            : p.selectedTwo[rng() < 0.5 ? 0 : 1];
         current = selectPhase2Card(current, p.id, pick);
       }
     }

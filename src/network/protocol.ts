@@ -62,7 +62,9 @@ export function getOrCreateLocalPlayerId(): string {
 
 export type ClientToHostMessage =
   | { type: 'join'; playerId: string; name: string }
+  | { type: 'draft_phase1'; playerId: string; cards: CardNumber[] }
   | { type: 'select_phase1'; playerId: string; cards: [CardNumber, CardNumber] }
+  | { type: 'draft_phase2'; playerId: string; chosenCard: CardNumber | null }
   | { type: 'select_phase2'; playerId: string; chosenCard: CardNumber }
   | { type: 'ping' };
 
@@ -71,3 +73,45 @@ export type HostToClientMessage =
   | { type: 'error'; message: string }
   | { type: 'kicked' }
   | { type: 'pong' };
+
+const HOST_SESSION_KEY = 'remove_one_host_session_v1';
+const HOST_SESSION_TTL_MS = 6 * 60 * 60 * 1000;
+
+export interface StoredHostSession {
+  state: GameState;
+  hostJoinedAsPlayer: boolean;
+  hostViewTab: 'board' | 'player';
+  savedAt: number;
+}
+
+export function saveHostSession(session: Omit<StoredHostSession, 'savedAt'>): void {
+  try {
+    const payload: StoredHostSession = { ...session, savedAt: Date.now() };
+    localStorage.setItem(HOST_SESSION_KEY, JSON.stringify(payload));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function loadHostSession(): StoredHostSession | null {
+  try {
+    const raw = localStorage.getItem(HOST_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as StoredHostSession;
+    if (!parsed?.state?.roomCode || Date.now() - parsed.savedAt > HOST_SESSION_TTL_MS) {
+      localStorage.removeItem(HOST_SESSION_KEY);
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function clearHostSession(): void {
+  try {
+    localStorage.removeItem(HOST_SESSION_KEY);
+  } catch {
+    // ignore
+  }
+}

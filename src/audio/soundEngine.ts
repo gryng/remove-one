@@ -19,6 +19,35 @@ class SoundEngine {
     return this.muted;
   }
 
+  /**
+   * Must be called inside a user gesture (click / pointerdown / keydown) so browsers
+   * unlock AudioContext before non-gesture phase transitions trigger sound effects.
+   */
+  public unlock(): void {
+    if (typeof window === 'undefined') return;
+    if (!this.ctx) {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext })
+          .webkitAudioContext;
+      if (!AudioCtx) return;
+      this.ctx = new AudioCtx();
+    }
+    if (this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+    // Play a silent 1-sample buffer to fully unlock iOS / Android / Chrome WebAudio
+    try {
+      const buffer = this.ctx.createBuffer(1, 1, 22050);
+      const src = this.ctx.createBufferSource();
+      src.buffer = buffer;
+      src.connect(this.ctx.destination);
+      src.start(0);
+    } catch {
+      // ignore unlock errors
+    }
+  }
+
   private ensureContext(): AudioContext | null {
     if (this.muted || typeof window === 'undefined') return null;
     if (!this.ctx) {

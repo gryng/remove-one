@@ -45,18 +45,33 @@ export class PeerHostController {
   private peer: Peer | null = null;
   private connections = new Map<string, DataConnection>(); // playerId -> DataConnection
   private connToPlayer = new Map<DataConnection, string>();
+  private draftsPhase1: Record<string, CardNumber[]> = {};
+  private draftsPhase2: Record<string, CardNumber | null> = {};
   private state: GameState;
   private callbacks: PeerHostCallbacks;
   private timerInterval: ReturnType<typeof setInterval> | null = null;
   private autoAdvanceTimeout: ReturnType<typeof setTimeout> | null = null;
+  private retryOpenTimeout: ReturnType<typeof setTimeout> | null = null;
+  private openRetryCount = 0;
   private destroyed = false;
 
   constructor(
     roomCode: string,
     callbacks: PeerHostCallbacks,
     initialSettings: GameSettings = { ...PRESET_SETTINGS.show },
+    restoredState?: GameState,
   ) {
-    this.state = createInitialGameState(roomCode, initialSettings);
+    if (restoredState) {
+      // Mark remote guests as temporarily disconnected until their auto-reconnect hits
+      this.state = {
+        ...restoredState,
+        players: restoredState.players.map((p) =>
+          p.isHost ? { ...p, connected: true } : { ...p, connected: false },
+        ),
+      };
+    } else {
+      this.state = createInitialGameState(roomCode, initialSettings);
+    }
     this.callbacks = callbacks;
   }
 
@@ -65,6 +80,16 @@ export class PeerHostController {
   }
 
   public start(): void {
+    this.openPeer();
+    if (!this.timerInterval) {
+      this.timerInterval = setInterval(() => {
+        this.checkPhaseTimer();
+      }, 500);
+    }
+  }
+
+  private openPeer(): void {
+    if (this.destroyed) return;
     this.callbacks.onStatusChange('connecting');
     const peerId = roomCodeToPeerId(this.state.roomCode);
 
@@ -73,6 +98,7 @@ export class PeerHostController {
 
     peer.on('open', () => {
       if (this.destroyed) return;
+      this.openRetryCount = 0;
       this.callbacks.onStatusChange('open');
       this.emitState();
     });
@@ -97,6 +123,19 @@ export class PeerHostController {
 
     peer.on('error', (err) => {
       if (this.destroyed) return;
+      if (err.type === 'unavailable-id' && this.openRetryCount < 5) {
+        // Right after a page reload, PeerJS cloud may hold the old ID for a few seconds -> retry!
+        this.openRetryCount += 1;
+        try {
+          peer.destroy();
+        } catch {
+          // ignore
+        }
+        this.retryOpenTimeout = setTimeout(() => {
+          this.openPeer();
+        }, 1600);
+        return;
+      }
       if (err.type === 'network' || err.type === 'server-error' || err.type === 'socket-error') {
         setTimeout(() => {
           if (!this.destroyed && !peer.destroyed && peer.disconnected) {
@@ -115,10 +154,6 @@ export class PeerHostController {
           : `接続エラー: ${err.message || err.type}`;
       this.callbacks.onStatusChange('error', msg);
     });
-
-    this.timerInterval = setInterval(() => {
-      this.checkPhaseTimer();
-    }, 500);
   }
 
   private handleConnection(conn: DataConnection): void {
@@ -176,13 +211,23 @@ export class PeerHostController {
           }
           break;
         }
+        case 'draft_phase1': {
+          this.draftsPhase1[msg.playerId] = msg.cards;
+          break;
+        }
         case 'select_phase1': {
+          delete this.draftsPhase1[msg.playerId];
           this.setState(
             selectPhase1Cards(this.state, msg.playerId, msg.cards, Date.now()),
           );
           break;
         }
+        case 'draft_phase2': {
+          this.draftsPhase2[msg.playerId] = msg.chosenCard;
+          break;
+        }
         case 'select_phase2': {
+          delete this.draftsPhase2[msg.playerId];
           this.setState(
             selectPhase2Card(this.state, msg.playerId, msg.chosenCard),
           );
@@ -233,19 +278,36 @@ export class PeerHostController {
   }
 
   public startGame(): void {
+    this.draftsPhase1 = {};
+    this.draftsPhase2 = {};
     this.setState(startGame(this.state, Date.now()));
   }
 
+  public localDraftPhase1(playerId: string, cards: CardNumber[]): void {
+    this.draftsPhase1[playerId] = cards;
+  }
+
   public localSelectPhase1(playerId: string, cards: [CardNumber, CardNumber]): void {
+    delete this.draftsPhase1[playerId];
     this.setState(selectPhase1Cards(this.state, playerId, cards, Date.now()));
   }
 
+  public localDraftPhase2(playerId: string, chosenCard: CardNumber | null): void {
+    this.draftsPhase2[playerId] = chosenCard;
+  }
+
   public localSelectPhase2(playerId: string, chosenCard: CardNumber): void {
+    delete this.draftsPhase2[playerId];
     this.setState(selectPhase2Card(this.state, playerId, chosenCard));
   }
 
   public forceSubmitRemaining(): void {
-    this.setState(forceSubmitRemaining(this.state, Date.now()));
+    this.setState(
+      forceSubmitRemaining(this.state, Date.now(), Math.random, {
+        phase1: this.draftsPhase1,
+        phase2: this.draftsPhase2,
+      }),
+    );
   }
 
   public hostAdvance(): void {
@@ -270,6 +332,8 @@ export class PeerHostController {
 
   public resetToLobby(): void {
     this.clearAutoAdvance();
+    this.draftsPhase1 = {};
+    this.draftsPhase2 = {};
     this.setState(resetToLobby(this.state));
   }
 
@@ -283,7 +347,7 @@ export class PeerHostController {
       if (phase === 'phase1_reveal') {
         this.setState(startPhase2(this.state, now));
       } else if (phase === 'phase1_select' || phase === 'phase2_select') {
-        this.setState(forceSubmitRemaining(this.state, now));
+        this.forceSubmitRemaining();
       }
     }
   }
@@ -325,6 +389,10 @@ export class PeerHostController {
   private setState(nextState: GameState): void {
     if (nextState === this.state) return;
     const prevPhase = this.state.phase;
+    if (prevPhase !== nextState.phase) {
+      this.draftsPhase1 = {};
+      this.draftsPhase2 = {};
+    }
     this.state = nextState;
     this.emitState();
     this.scheduleAutoAdvanceIfNeeded(prevPhase, nextState);
@@ -343,6 +411,10 @@ export class PeerHostController {
   public destroy(): void {
     this.destroyed = true;
     this.clearAutoAdvance();
+    if (this.retryOpenTimeout) {
+      clearTimeout(this.retryOpenTimeout);
+      this.retryOpenTimeout = null;
+    }
     if (this.timerInterval) {
       clearInterval(this.timerInterval);
       this.timerInterval = null;

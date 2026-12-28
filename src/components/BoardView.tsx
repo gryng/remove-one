@@ -1,19 +1,25 @@
 import { useEffect, useRef } from 'react';
 import {
+  Award,
+  BarChart3,
   ChevronRight,
   FastForward,
   Flame,
+  LogOut,
+  Mic2,
   RefreshCw,
   ShieldCheck,
   Snowflake,
   Sparkles,
+  Trophy,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import { getParticipatingPlayers } from '../game/engine';
 import { ALL_CARDS, GameState, ROUNDS_PER_SET } from '../game/types';
 import { soundEngine } from '../audio/soundEngine';
-import { GameMasterResultBoard, RoundStartOverlay } from './GameMasterPanel';
+import { RoundStartOverlay } from './GameMasterPanel';
+import { getAvatarPalette } from './PlayerAvatar';
 import { TableStage3D } from './TableStage3D';
 import { TimerBadge } from './TimerBadge';
 
@@ -51,6 +57,19 @@ export function BoardView({
   }, [state.phase, state.lastSurvivalResult]);
 
   const participants = getParticipatingPlayers(state);
+  const activeStandings = state.players
+    .map((player, originalIndex) => ({ player, originalIndex }))
+    .filter((item) => item.player.status === 'active')
+    .sort((a, b) => {
+      if (b.player.points !== a.player.points) return b.player.points - a.player.points;
+      if (state.settings.mode === 'survival' && b.player.tokens !== a.player.tokens) {
+        return b.player.tokens - a.player.tokens;
+      }
+      return (b.player.lastWinRound ?? 0) - (a.player.lastWinRound ?? 0);
+    });
+
+  const maxPoints = Math.max(1, ...activeStandings.map((item) => item.player.points));
+
   const survivedPlayers = state.players
     .filter((p) => p.status === 'survived')
     .sort((a, b) => (a.survivedOrder ?? 99) - (b.survivedOrder ?? 99));
@@ -74,11 +93,11 @@ export function BoardView({
       case 'phase1_reveal':
         return '全員の2枚を一斉公開！';
       case 'phase2_select':
-        return 'PHASE 2 — 勝負する1枚を選択（REMOVE ONE）';
+        return 'PHASE 2 — 勝負する1枚を選択';
       case 'phase2_reveal':
         return '一斉オープン ＆ 勝敗判定';
       case 'round_result':
-        return `ROUND ${state.round} 結果`;
+        return `第 ${state.round} ラウンド結果`;
       case 'survival_check':
         return '生存判定（勝ち抜け発表）';
       default:
@@ -93,29 +112,57 @@ export function BoardView({
         ? participants.filter((p) => p.hasSelectedPhase2).length
         : participants.length;
 
+  const canAdvance =
+    state.phase === 'phase1_reveal' ||
+    state.phase === 'phase2_reveal' ||
+    state.phase === 'round_result' ||
+    state.phase === 'survival_check';
+
+  const advanceLabel = (() => {
+    if (state.phase === 'phase1_reveal') return 'フェーズ2へ';
+    if (state.phase === 'phase2_reveal') return state.isSuddenDeath ? 'サドンデス確定' : '結果確認へ';
+    if (state.phase === 'round_result') {
+      if (state.settings.mode === 'survival' && state.round % state.settings.survivalInterval === 0) {
+        return '生存判定へ';
+      }
+      if (state.settings.mode === 'points' && state.round >= state.settings.totalRounds) {
+        return '最終結果へ';
+      }
+      return `第${state.round + 1}Rへ進む`;
+    }
+    if (state.phase === 'survival_check') {
+      return state.players.filter((p) => p.status === 'active').length <= 1
+        ? '最終結果へ'
+        : `第${state.round + 1}Rへ進む`;
+    }
+    return '次へ';
+  })();
+
+  const lastResult = state.lastRoundResult;
+
   return (
-    <div style={{ maxWidth: 1280, margin: '0 auto', padding: '14px 20px 32px' }}>
+    <div className="board-shell">
       <RoundStartOverlay state={state} />
 
-      {/* Top Scoreboard Header */}
+      {/* Top Bar: Room Info + Phase + Prominent Host Action Controls (always reachable, zero scroll!) */}
       <div
         className="panel"
         style={{
-          padding: '12px 18px',
-          marginBottom: 14,
+          padding: '8px 14px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: 14,
+          gap: 10,
           flexWrap: 'wrap',
+          flexShrink: 0,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           <div
             className="font-display"
             style={{
               fontWeight: 900,
-              fontSize: '1.2rem',
+              fontSize: '1.08rem',
               color: 'var(--gold-bright)',
               letterSpacing: '0.08em',
             }}
@@ -123,281 +170,367 @@ export function BoardView({
             REMOVE ONE
           </div>
 
-          <div className="font-mono" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <span className="badge badge-gold">
-              SET {state.setNumber} · R{state.round}
-              {state.settings.mode === 'points'
-                ? ` / ${state.settings.totalRounds}`
-                : ` (${state.roundInSet}/${ROUNDS_PER_SET})`}
+          <span className="badge badge-gold font-mono" style={{ fontSize: '0.76rem' }}>
+            SET {state.setNumber} · R{state.round}
+            {state.settings.mode === 'points'
+              ? `/${state.settings.totalRounds}`
+              : ` (${state.roundInSet}/${ROUNDS_PER_SET})`}
+          </span>
+
+          {state.isSuddenDeath && (
+            <span className="badge badge-crimson" style={{ fontSize: '0.74rem' }}>
+              <Flame size={12} /> SUDDEN DEATH
             </span>
+          )}
 
-            {state.isSuddenDeath && (
-              <span className="badge badge-crimson">
-                <Flame size={13} /> SUDDEN DEATH
-              </span>
-            )}
+          {isSurvivalRound && (
+            <span className="badge badge-emerald" style={{ fontSize: '0.74rem' }}>
+              <Sparkles size={12} /> 勝ち抜け判定R
+            </span>
+          )}
 
-            {isSurvivalRound && (
-              <span className="badge badge-emerald">
-                <Sparkles size={13} /> 勝ち抜け判定ラウンド
-              </span>
-            )}
+          {state.handJustReset && state.phase === 'phase1_select' && (
+            <span className="badge badge-ice" style={{ fontSize: '0.74rem' }}>
+              <RefreshCw size={11} /> 手札リセット
+            </span>
+          )}
 
-            {state.handJustReset && state.phase === 'phase1_select' && (
-              <span className="badge badge-ice">
-                <RefreshCw size={12} /> 手札1〜8リセット
-              </span>
-            )}
-          </div>
+          <span
+            style={{
+              fontWeight: 800,
+              fontSize: '0.94rem',
+              color: state.isSuddenDeath ? '#fca5a5' : 'var(--text-primary)',
+            }}
+          >
+            {phaseTitle}
+          </span>
+
+          {(state.phase === 'phase1_select' || state.phase === 'phase2_select') && (
+            <span className="badge badge-gold font-mono" style={{ fontSize: '0.76rem' }}>
+              完了 {readyCount}/{participants.length}
+            </span>
+          )}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <TimerBadge endsAt={state.phaseEndsAt} playSound={isHost} large />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <TimerBadge endsAt={state.phaseEndsAt} playSound={isHost} />
+
+          {/* Primary Host Controls right at the top bar for instant access */}
+          {isHost && (state.phase === 'phase1_select' || state.phase === 'phase2_select') && (
+            <button
+              type="button"
+              className="btn-danger"
+              onClick={onForceSubmit}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                padding: '7px 12px',
+                fontSize: '0.8rem',
+              }}
+            >
+              <FastForward size={14} />
+              強制進行
+            </button>
+          )}
+
+          {isHost && canAdvance && (
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={onHostAdvance}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                padding: '8px 16px',
+                fontSize: '0.88rem',
+              }}
+            >
+              {advanceLabel}
+              <ChevronRight size={16} />
+            </button>
+          )}
+
           <button
             type="button"
             className="btn-ghost"
             onClick={onToggleMute}
             title={muted ? '効果音ONにする' : '効果音ミュート'}
-            style={{ padding: 8 }}
+            style={{ padding: 6 }}
           >
-            {muted ? <VolumeX size={20} color="#fca5a5" /> : <Volume2 size={20} color="var(--gold)" />}
+            {muted ? <VolumeX size={18} color="#fca5a5" /> : <Volume2 size={18} color="var(--gold)" />}
           </button>
-          <span
-            className="font-mono"
-            style={{ fontSize: '0.82rem', color: 'var(--text-muted)', paddingLeft: 4 }}
-          >
-            ROOM {state.roomCode}
+
+          {isHost && (
+            <button
+              type="button"
+              className="btn-ghost"
+              title="ロビーへ戻る"
+              onClick={() => {
+                if (window.confirm('ゲームを中断してロビーに戻りますか？')) {
+                  onResetToLobby();
+                }
+              }}
+              style={{ padding: 6, color: 'var(--text-muted)' }}
+            >
+              <LogOut size={16} />
+            </button>
+          )}
+
+          <span className="font-mono" style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+            {state.roomCode}
           </span>
         </div>
       </div>
 
-      {/* Phase Title Bar */}
-      <div
-        style={{
-          textAlign: 'center',
-          marginBottom: 14,
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          gap: 6,
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12, flexWrap: 'wrap' }}>
-          <h2
-            style={{
-              margin: 0,
-              fontSize: 'clamp(1.1rem, 2.5vw, 1.55rem)',
-              fontWeight: 900,
-              letterSpacing: '0.04em',
-              color: state.isSuddenDeath ? '#fca5a5' : 'var(--text-primary)',
-            }}
-          >
-            {phaseTitle}
-          </h2>
-          {(state.phase === 'phase1_select' || state.phase === 'phase2_select') && (
-            <span className="badge badge-gold font-mono" style={{ fontSize: '0.86rem' }}>
-              完了 {readyCount} / {participants.length}
-            </span>
-          )}
-        </div>
-        {state.phase === 'phase2_select' && (
-          <div style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
-            勝負する1枚を選べ。最少のカードが勝利する。ただし数字がバッティングしたら得点を獲得できない。
-          </div>
-        )}
-      </div>
-
-      {/* Main 3D Prison Match Table Stage */}
-      <div style={{ marginBottom: 16 }}>
-        <TableStage3D state={state} playAudio={isHost} />
-      </div>
-
-      {/* Game Master Narration & Live Standings (Round Result / Survival Check) */}
-      {(state.phase === 'round_result' || state.phase === 'survival_check') && (
-        <div style={{ marginBottom: 16 }}>
-          <GameMasterResultBoard state={state} />
+      {/* Phase 2 concise rule bar */}
+      {state.phase === 'phase2_select' && (
+        <div
+          style={{
+            textAlign: 'center',
+            fontSize: '0.82rem',
+            color: 'var(--gold-bright)',
+            background: 'rgba(230, 184, 76, 0.08)',
+            border: '1px solid rgba(230, 184, 76, 0.25)',
+            borderRadius: 10,
+            padding: '5px 12px',
+            fontWeight: 700,
+            flexShrink: 0,
+          }}
+        >
+          勝負する1枚を選べ。最少のカードが勝利する。ただし数字がバッティングしたら得点を獲得できない。
         </div>
       )}
 
-      {/* Optional Card Counting Strip (when enabled in settings) */}
-      {state.settings.showCardCounting && !state.isSuddenDeath && (
-        <div
-          className="panel"
-          style={{
-            padding: '12px 16px',
-            marginBottom: 14,
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
-            gap: 10,
-          }}
-        >
-          {participants.map((p) => (
+      {/* Main Content: 3D Table + Standings Bar Chart Sidebar (Landscape: Row, Portrait: Column) */}
+      <div className="board-main">
+        {/* 3D Table Area */}
+        <div className="board-table-col">
+          <TableStage3D state={state} playAudio={isHost} fillHeight />
+        </div>
+
+        {/* Right / Bottom Live Standings Bar Chart & GM Panel */}
+        <div className="board-side-col">
+          {/* GM Round Result Summary (compact) */}
+          {state.phase === 'round_result' && lastResult && (
+            <div className="panel-gold soft-fade-in" style={{ padding: '10px 12px' }}>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  fontSize: '0.7rem',
+                  fontWeight: 800,
+                  letterSpacing: '0.1em',
+                  color: 'var(--gold)',
+                  marginBottom: 4,
+                }}
+              >
+                <Mic2 size={12} /> GAME MASTER
+              </div>
+              <div style={{ fontSize: '0.86rem', fontWeight: 800, lineHeight: 1.5 }}>
+                {lastResult.winnerName ? (
+                  <>
+                    <Trophy size={14} color="var(--gold-bright)" style={{ verticalAlign: '-2px', marginRight: 4 }} />
+                    <span style={{ color: 'var(--gold-bright)' }}>{lastResult.winnerName}</span> が
+                    「{lastResult.winningCard}」で{' '}
+                    <span style={{ color: 'var(--gold-bright)' }}>+{lastResult.winningCard}pt</span>
+                    {state.settings.mode === 'survival' ? '＆トークン' : ''}獲得！
+                  </>
+                ) : (
+                  <span style={{ color: '#fca5a5' }}>全員バッティング — 引き分け（得点なし）</span>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Live Standings Bar Chart */}
+          <div className="panel" style={{ padding: '12px 14px', flex: 1, minHeight: 0, overflowY: 'auto' }}>
             <div
-              key={p.id}
               style={{
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                gap: 8,
-                padding: '6px 10px',
-                borderRadius: 10,
-                background: 'var(--bg-elevated)',
+                marginBottom: 10,
+                fontSize: '0.82rem',
+                fontWeight: 800,
+                color: 'var(--gold-bright)',
               }}
             >
-              <span
-                style={{
-                  fontWeight: 700,
-                  fontSize: '0.82rem',
-                  maxWidth: 80,
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {p.name}
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <BarChart3 size={15} />
+                現在の順位（スコア）
               </span>
-              <div style={{ display: 'flex', gap: 3 }}>
-                {ALL_CARDS.map((num) => {
-                  const isUsed = p.usedCards.includes(num);
-                  const isFrozen = p.frozenCard === num;
-                  return (
-                    <span
-                      key={num}
-                      className="font-mono"
+              <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                {state.settings.mode === 'survival' ? '1位勝ち抜け' : '合計pt勝負'}
+              </span>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+              {activeStandings.map(({ player, originalIndex }, rankIdx) => {
+                const palette = getAvatarPalette(originalIndex);
+                const pct = player.points > 0 ? Math.max(8, Math.round((player.points / maxPoints) * 100)) : 0;
+                const isFirst = rankIdx === 0 && player.points > 0;
+
+                return (
+                  <div key={player.id}>
+                    <div
                       style={{
-                        width: 19,
-                        textAlign: 'center',
-                        padding: '2px 0',
-                        borderRadius: 4,
-                        fontSize: '0.7rem',
-                        fontWeight: 700,
-                        background: isUsed
-                          ? 'rgba(255,255,255,0.03)'
-                          : isFrozen
-                            ? 'var(--ice-dim)'
-                            : 'rgba(255,255,255,0.1)',
-                        color: isUsed
-                          ? 'var(--text-muted)'
-                          : isFrozen
-                            ? '#7dd3fc'
-                            : 'var(--text-primary)',
-                        textDecoration: isUsed ? 'line-through' : 'none',
-                        opacity: isUsed ? 0.35 : 1,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        fontSize: '0.8rem',
+                        marginBottom: 4,
                       }}
                     >
-                      {isFrozen ? <Snowflake size={9} style={{ verticalAlign: 'middle' }} /> : num}
-                    </span>
-                  );
-                })}
-              </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                        <span
+                          className="font-mono"
+                          style={{
+                            width: 18,
+                            height: 18,
+                            borderRadius: 5,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            fontSize: '0.7rem',
+                            fontWeight: 800,
+                            background: isFirst ? 'var(--gold)' : 'rgba(255,255,255,0.08)',
+                            color: isFirst ? '#09090f' : 'var(--text-secondary)',
+                          }}
+                        >
+                          {rankIdx + 1}
+                        </span>
+                        <span
+                          style={{
+                            fontWeight: 700,
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {player.name}
+                        </span>
+                      </div>
+
+                      <div className="font-mono" style={{ display: 'flex', alignItems: 'center', gap: 7, flexShrink: 0 }}>
+                        <strong style={{ color: isFirst ? 'var(--gold-bright)' : 'var(--text-primary)' }}>
+                          {player.points}pt
+                        </strong>
+                        {state.settings.mode === 'survival' && (
+                          <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                            <Award size={11} color="var(--gold)" />
+                            {player.tokens}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Horizontal Bar */}
+                    <div
+                      style={{
+                        width: '100%',
+                        height: 9,
+                        borderRadius: 999,
+                        background: 'rgba(255, 255, 255, 0.07)',
+                        overflow: 'hidden',
+                      }}
+                    >
+                      <div
+                        style={{
+                          width: `${pct}%`,
+                          height: '100%',
+                          borderRadius: 999,
+                          background: isFirst
+                            ? 'linear-gradient(90deg, #d99b26, #ffe082)'
+                            : palette.bg,
+                          boxShadow: isFirst ? '0 0 10px rgba(255, 217, 120, 0.5)' : 'none',
+                          transition: 'width 0.55s cubic-bezier(0.22, 1, 0.36, 1)',
+                        }}
+                      />
+                    </div>
+
+                    {/* Inline Card Counting strip when enabled */}
+                    {state.settings.showCardCounting && !state.isSuddenDeath && (
+                      <div style={{ display: 'flex', gap: 3, marginTop: 4 }}>
+                        {ALL_CARDS.map((num) => {
+                          const isUsed = player.usedCards.includes(num);
+                          const isFrozen = player.frozenCard === num;
+                          return (
+                            <span
+                              key={num}
+                              className="font-mono"
+                              style={{
+                                flex: 1,
+                                textAlign: 'center',
+                                fontSize: '0.64rem',
+                                fontWeight: 700,
+                                borderRadius: 3,
+                                background: isUsed
+                                  ? 'transparent'
+                                  : isFrozen
+                                    ? 'var(--ice-dim)'
+                                    : 'rgba(255,255,255,0.06)',
+                                color: isUsed
+                                  ? 'var(--text-muted)'
+                                  : isFrozen
+                                    ? '#7dd3fc'
+                                    : 'var(--text-secondary)',
+                                textDecoration: isUsed ? 'line-through' : 'none',
+                                opacity: isUsed ? 0.32 : 1,
+                              }}
+                            >
+                              {isFrozen ? <Snowflake size={8} style={{ verticalAlign: 'middle' }} /> : num}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
-          ))}
-        </div>
-      )}
 
-      {/* Survived Players Bar */}
-      {survivedPlayers.length > 0 && (
-        <div
-          className="panel"
-          style={{
-            padding: '10px 16px',
-            marginBottom: 14,
-            display: 'flex',
-            alignItems: 'center',
-            gap: 10,
-            flexWrap: 'wrap',
-          }}
-        >
-          <span className="badge badge-emerald">
-            <ShieldCheck size={14} /> 勝ち抜け確定
-          </span>
-          {survivedPlayers.map((p) => (
-            <span
-              key={p.id}
-              style={{
-                padding: '4px 12px',
-                borderRadius: 999,
-                background: 'rgba(16, 185, 129, 0.12)',
-                border: '1px solid rgba(16, 185, 129, 0.3)',
-                fontSize: '0.84rem',
-                fontWeight: 700,
-                color: '#a7f3d0',
-              }}
-            >
-              #{p.survivedOrder} {p.name} (R{p.survivedAtRound})
-            </span>
-          ))}
-        </div>
-      )}
-
-      {/* Host Control Bar */}
-      {isHost && (
-        <div
-          className="panel"
-          style={{
-            padding: '12px 16px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 12,
-            flexWrap: 'wrap',
-          }}
-        >
-          <button
-            type="button"
-            className="btn-ghost"
-            onClick={() => {
-              if (window.confirm('ゲームを中断してロビーに戻りますか？')) {
-                onResetToLobby();
-              }
-            }}
-            style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}
-          >
-            ロビーへ戻る
-          </button>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            {(state.phase === 'phase1_select' || state.phase === 'phase2_select') && (
-              <button
-                type="button"
-                className="btn-danger"
-                onClick={onForceSubmit}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.84rem' }}
-              >
-                <FastForward size={15} />
-                未選択者をランダム強制進行
-              </button>
-            )}
-
-            {(state.phase === 'phase1_reveal' ||
-              state.phase === 'phase2_reveal' ||
-              state.phase === 'round_result' ||
-              state.phase === 'survival_check') && (
-              <button
-                type="button"
-                className="btn-primary"
-                onClick={onHostAdvance}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '11px 22px' }}
-              >
-                {state.phase === 'phase1_reveal' && 'フェーズ2へ進む'}
-                {state.phase === 'phase2_reveal' && (state.isSuddenDeath ? 'サドンデス結果を確定' : '結果確認へ進む')}
-                {state.phase === 'round_result' &&
-                  (state.settings.mode === 'survival' &&
-                  state.round % state.settings.survivalInterval === 0
-                    ? '生存判定へ進む'
-                    : state.settings.mode === 'points' && state.round >= state.settings.totalRounds
-                      ? '最終結果を見る'
-                      : '次のラウンドへ')}
-                {state.phase === 'survival_check' &&
-                  (state.players.filter((p) => p.status === 'active').length <= 1
-                    ? '最終結果を見る'
-                    : '次のラウンドへ')}
-                <ChevronRight size={18} />
-              </button>
+            {/* Survived Players inside the sidebar */}
+            {survivedPlayers.length > 0 && (
+              <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--border-subtle)' }}>
+                <div
+                  style={{
+                    fontSize: '0.72rem',
+                    fontWeight: 800,
+                    color: '#6ee7b7',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    marginBottom: 6,
+                  }}
+                >
+                  <ShieldCheck size={13} /> 勝ち抜け確定
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                  {survivedPlayers.map((p) => (
+                    <span
+                      key={p.id}
+                      style={{
+                        padding: '2px 8px',
+                        borderRadius: 999,
+                        background: 'rgba(16, 185, 129, 0.14)',
+                        border: '1px solid rgba(16, 185, 129, 0.32)',
+                        fontSize: '0.74rem',
+                        fontWeight: 700,
+                        color: '#a7f3d0',
+                      }}
+                    >
+                      #{p.survivedOrder} {p.name}
+                    </span>
+                  ))}
+                </div>
+              </div>
             )}
           </div>
         </div>
-      )}
+      </div>
     </div>
   );
 }

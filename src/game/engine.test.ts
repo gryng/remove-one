@@ -448,18 +448,30 @@ describe('REMOVE ONE core game engine', () => {
     expect(rankings[1].status).toBe('eliminated');
   });
 
-  it('supports forceSubmitRemaining on timer expiration', () => {
+  it('supports forceSubmitRemaining on timer expiration and prefers draft selections', () => {
     let state = startGame(setupLobby(['A', 'B', 'C']), 0);
     state = selectPhase1Cards(state, 'p1', [1, 2], 100);
 
-    // Force submit remaining players (p2, p3)
-    state = forceSubmitRemaining(state, 200, () => 0);
+    // p2 drafted [4, 7] without confirming; p3 drafted only [6]
+    state = forceSubmitRemaining(state, 200, () => 0, {
+      phase1: {
+        p2: [4, 7],
+        p3: [6],
+      },
+    });
     expect(state.phase).toBe('phase1_reveal');
-    expect(state.players.every((p) => p.hasSelectedPhase1)).toBe(true);
+    expect(state.players.find((p) => p.id === 'p2')!.selectedTwo).toEqual([4, 7]);
+    expect(state.players.find((p) => p.id === 'p3')!.selectedTwo).toContain(6);
 
     state = startPhase2(state, 300);
-    state = forceSubmitRemaining(state, 400, () => 0);
+    // p2 drafted 7 out of [4, 7] without confirming
+    state = forceSubmitRemaining(state, 400, () => 0, {
+      phase2: {
+        p2: 7,
+      },
+    });
     expect(state.phase).toBe('phase2_reveal');
+    expect(state.players.find((p) => p.id === 'p2')!.chosenCard).toBe(7);
     expect(state.lastRoundResult).not.toBeNull();
   });
 

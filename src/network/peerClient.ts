@@ -236,11 +236,27 @@ export class PeerClientController {
     }, 2000);
   }
 
+  public draftPhase1(cards: CardNumber[]): void {
+    this.send({
+      type: 'draft_phase1',
+      playerId: this.playerId,
+      cards,
+    });
+  }
+
   public selectPhase1(cards: [CardNumber, CardNumber]): void {
     this.send({
       type: 'select_phase1',
       playerId: this.playerId,
       cards,
+    });
+  }
+
+  public draftPhase2(chosenCard: CardNumber | null): void {
+    this.send({
+      type: 'draft_phase2',
+      playerId: this.playerId,
+      chosenCard,
     });
   }
 
