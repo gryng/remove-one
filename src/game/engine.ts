@@ -735,7 +735,6 @@ export function getFinalRankings(state: GameState): PlayerState[] {
   }
   return players.sort((a, b) => {
     if (b.points !== a.points) return b.points - a.points;
-    if (b.tokens !== a.tokens) return b.tokens - a.tokens;
     return (b.lastWinRound ?? 0) - (a.lastWinRound ?? 0);
   });
 }

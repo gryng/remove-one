@@ -109,10 +109,12 @@ export function PostGameLog({ state, isHost, onPlayAgain, onLeaveRoom }: PostGam
                       {p.totalPoints}
                     </strong>
                   </div>
-                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                    <Award size={15} color="var(--gold)" />
-                    <strong className="font-mono">{p.tokens}</strong>
-                  </div>
+                  {isSurvival && (
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                      <Award size={15} color="var(--gold)" />
+                      <strong className="font-mono">{p.tokens}</strong>
+                    </div>
+                  )}
                 </div>
               </div>
             );

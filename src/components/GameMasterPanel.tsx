@@ -198,7 +198,7 @@ export function GameMasterResultBoard({ state, compact = false }: GameMasterResu
                 <span style={{ color: 'var(--gold-bright)' }}>
                   +{result.winningCard} ポイント
                 </span>
-                （＆勝利トークン1個）を獲得しました！
+                {state.settings.mode === 'survival' ? '（＆勝利トークン1個）' : ''}を獲得しました！
               </>
             ) : (
               <>
@@ -293,10 +293,12 @@ export function GameMasterResultBoard({ state, compact = false }: GameMasterResu
 
                 <div className="font-mono" style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
                   <strong style={{ color: 'var(--gold-bright)' }}>{p.points}pt</strong>
-                  <span style={{ color: 'var(--text-secondary)', fontSize: '0.76rem', display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-                    <Award size={11} color="var(--gold)" />
-                    {p.tokens}
-                  </span>
+                  {state.settings.mode === 'survival' && (
+                    <span style={{ color: 'var(--text-secondary)', fontSize: '0.76rem', display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                      <Award size={11} color="var(--gold)" />
+                      {p.tokens}
+                    </span>
+                  )}
                 </div>
               </div>
             ))}

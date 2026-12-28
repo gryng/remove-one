@@ -7,7 +7,6 @@ import {
   Flame,
   Lock,
   ShieldCheck,
-  Snowflake,
 } from 'lucide-react';
 import { getAvailableCards, getParticipatingPlayers } from '../game/engine';
 import { ALL_CARDS, CardNumber, GameState, ROUNDS_PER_SET } from '../game/types';
@@ -92,9 +91,6 @@ export function PlayerView({
   };
 
   const others = participants.filter((p) => p.id !== playerId);
-  const othersWithLockedCard = !state.isSuddenDeath
-    ? others.filter((p) => p.frozenCard !== null)
-    : [];
 
   return (
     <div
@@ -144,12 +140,14 @@ export function PlayerView({
             <div className="font-mono" style={{ fontWeight: 800, fontSize: '1.05rem', color: 'var(--gold-bright)' }}>
               {me.points}pt
             </div>
-            <div
-              className="font-mono"
-              style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', display: 'inline-flex', alignItems: 'center', gap: 3 }}
-            >
-              <Award size={12} color="var(--gold)" /> {me.tokens}
-            </div>
+            {state.settings.mode === 'survival' && (
+              <div
+                className="font-mono"
+                style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', display: 'inline-flex', alignItems: 'center', gap: 3 }}
+              >
+                <Award size={12} color="var(--gold)" /> {me.tokens}
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -275,57 +273,6 @@ export function PlayerView({
       {/* PHASE 1: Select 2 cards from a single horizontal scrollable row */}
       {state.phase === 'phase1_select' && isParticipating && (
         <div className="panel" style={{ padding: 14 }}>
-          {/* Other players' currently locked (frozen) cards reference */}
-          {othersWithLockedCard.length > 0 && (
-            <div
-              style={{
-                marginBottom: 12,
-                padding: '9px 11px',
-                borderRadius: 10,
-                background: 'rgba(56, 189, 248, 0.08)',
-                border: '1px solid rgba(56, 189, 248, 0.28)',
-              }}
-            >
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 5,
-                  fontSize: '0.74rem',
-                  fontWeight: 800,
-                  color: '#7dd3fc',
-                  marginBottom: 6,
-                }}
-              >
-                <Snowflake size={13} />
-                他プレイヤーのロック中（今R使用不可）
-              </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                {othersWithLockedCard.map((p) => (
-                  <span
-                    key={p.id}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 5,
-                      padding: '3px 8px',
-                      borderRadius: 999,
-                      background: 'rgba(9, 9, 15, 0.65)',
-                      border: '1px solid rgba(56, 189, 248, 0.3)',
-                      fontSize: '0.76rem',
-                      fontWeight: 700,
-                    }}
-                  >
-                    <span style={{ color: 'var(--text-secondary)' }}>{p.name}</span>
-                    <strong className="font-mono" style={{ color: '#bae6fd' }}>
-                      {p.frozenCard}
-                    </strong>
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
-
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
             <div>
               <div style={{ fontWeight: 800, fontSize: '0.96rem', color: 'var(--gold-bright)' }}>

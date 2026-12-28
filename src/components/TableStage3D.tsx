@@ -242,7 +242,9 @@ export function TableStage3D({
               </div>
               {!result.isSuddenDeath && (
                 <div style={{ fontSize: compact ? '0.72rem' : '0.84rem', color: 'var(--text-secondary)' }}>
-                  +{result.winningCard} ポイント ＆ 勝利トークン +1 獲得
+                  {state.settings.mode === 'survival'
+                    ? `+${result.winningCard} ポイント ＆ 勝利トークン +1 獲得`
+                    : `+${result.winningCard} ポイント獲得`}
                 </div>
               )}
             </div>
@@ -616,17 +618,19 @@ export function TableStage3D({
                       <span style={{ color: 'var(--gold-bright)', fontWeight: 800 }}>
                         {player.points}pt
                       </span>
-                      <span
-                        style={{
-                          color: 'var(--text-secondary)',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 2,
-                        }}
-                      >
-                        <Award size={compact ? 10 : 12} color="var(--gold)" />
-                        {player.tokens}
-                      </span>
+                      {state.settings.mode === 'survival' && (
+                        <span
+                          style={{
+                            color: 'var(--text-secondary)',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 2,
+                          }}
+                        >
+                          <Award size={compact ? 10 : 12} color="var(--gold)" />
+                          {player.tokens}
+                        </span>
+                      )}
                       {!state.isSuddenDeath &&
                         player.frozenCard !== null &&
                         (state.phase === 'phase1_select' ||
