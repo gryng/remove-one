@@ -67,11 +67,11 @@ export function TableStage3D({
     const hasClash = result.clashedNumbers.length > 0;
     const timers: ReturnType<typeof setTimeout>[] = [];
 
-    const INTRO_MS = 1850;
+    const INTRO_MS = 3600;
     const FLIP_STEP_MS = 850;
     const POST_FLIP_PAUSE_MS = 1000;
     const LOCKON_MS = 850;
-    const CLASH_MS = 1500;
+    const CLASH_MS = 4900;
 
     // Stage 1: "勝負開始" cut-in + tension drumroll
     setRevealPhase('intro');

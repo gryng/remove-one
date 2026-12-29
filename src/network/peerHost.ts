@@ -364,7 +364,7 @@ export class PeerHostController {
       const count = nextState.lastRoundResult?.entries.length ?? 2;
       const hasClash = (nextState.lastRoundResult?.clashedNumbers.length ?? 0) > 0;
       const revealDurationMs =
-        1850 + Math.max(0, count - 1) * 850 + 650 + 1000 + (hasClash ? 2350 : 0) + 2200;
+        3600 + Math.max(0, count - 1) * 850 + 650 + 1000 + (hasClash ? 5750 : 0) + 2200;
       this.autoAdvanceTimeout = setTimeout(() => {
         if (!this.destroyed && this.state.phase === 'phase2_reveal') {
           this.setState(advanceFromReveal(this.state, Date.now()));

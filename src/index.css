@@ -841,7 +841,7 @@ button.pcard-normal:hover:not(:disabled) {
   background: linear-gradient(90deg, transparent, rgba(9, 9, 15, 0.92) 18%, rgba(28, 22, 10, 0.96) 50%, rgba(9, 9, 15, 0.92) 82%, transparent);
   box-shadow: 0 0 50px rgba(0, 0, 0, 0.9);
   pointer-events: none;
-  animation: showdownCutin 1.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: showdownCutin 3.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 /* ===== Home Hero Subtle Animations ===== */
