@@ -168,10 +168,45 @@ export class PeerClientController {
     });
     this.conn = conn;
 
+    // Monitor underlying RTCPeerConnection ICE state for fast failure detection on iOS Safari
+    const pc = (conn as unknown as { peerConnection?: RTCPeerConnection }).peerConnection;
+    if (pc) {
+      const onIceChange = () => {
+        if (this.destroyed || this.conn !== conn) return;
+        const iceState = pc.iceConnectionState;
+        if (!conn.open) {
+          this.callbacks.onStatusChange(
+            'connecting',
+            `ルーム ${this.roomCode} と接続中... (ICE: ${iceState})`,
+          );
+        }
+        if (iceState === 'failed') {
+          try {
+            conn.close();
+          } catch {
+            // ignore
+          }
+          if (this.attemptCount >= 3) {
+            this.clearTimers();
+            this.callbacks.onStatusChange(
+              'error',
+              `P2P接続が確立できませんでした (ICE: failed)。iPhoneとホストが同じWi-Fiに接続しているか、Safariの「iCloudプライベートリレー / IPアドレスを非公開」がONになっていないか確認してください。`,
+            );
+          } else {
+            this.scheduleReconnect(
+              `P2P経路を再探索中 (ICE: failed / ${this.attemptCount}/3)...`,
+            );
+          }
+        }
+      };
+      pc.addEventListener('iceconnectionstatechange', onIceChange);
+    }
+
     // 12s handshake timeout (matching time-auction) with automatic retry
     this.handshakeTimer = setTimeout(() => {
       if (this.destroyed || this.conn !== conn) return;
       if (!conn.open) {
+        const iceState = pc?.iceConnectionState ?? 'unknown';
         try {
           conn.close();
         } catch {
@@ -180,11 +215,11 @@ export class PeerClientController {
         if (this.attemptCount >= 3) {
           this.callbacks.onStatusChange(
             'error',
-            `ルーム「${this.roomCode}」へ接続できませんでした。ホスト画面が開いたままか確認して「再接続する」を押してください。`,
+            `ルーム「${this.roomCode}」へ接続できませんでした (ICE: ${iceState})。同じWi-Fiに接続しているか、Safariの「IPアドレスを非公開」設定を確認してください。`,
           );
         } else {
           this.scheduleReconnect(
-            `ホストへ接続しています（再試行 ${this.attemptCount}/3）...`,
+            `ホストへ接続しています (ICE: ${iceState} / 再試行 ${this.attemptCount}/3)...`,
           );
         }
       }
@@ -272,13 +307,20 @@ export class PeerClientController {
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
       if (this.destroyed) return;
-      // Full clean peer recreate is far more reliable on Android after ICE stall
       try {
         this.conn?.close();
       } catch {
         // ignore
       }
       this.conn = null;
+
+      // Reuse healthy open Peer (matches time-auction) to avoid PeerJS cloud rate limits on shared Wi-Fi
+      if (this.peer && !this.peer.destroyed && !this.peer.disconnected && this.peer.open) {
+        this.attemptCount += 1;
+        this.openConnectionToHost();
+        return;
+      }
+
       try {
         this.peer?.destroy();
       } catch {
@@ -286,7 +328,7 @@ export class PeerClientController {
       }
       this.peer = null;
       this.connect();
-    }, 2000);
+    }, 1800);
   }
 
   public draftPhase1(cards: CardNumber[]): void {

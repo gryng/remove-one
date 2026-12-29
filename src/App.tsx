@@ -278,7 +278,6 @@ export default function App() {
     soundEngine.unlock();
     cleanupSession(true);
     lastGuestTargetRef.current = { roomCode, playerName };
-    saveGuestSession(roomCode, playerName);
     try {
       localStorage.setItem('remove_one_player_name', playerName);
     } catch {
@@ -291,6 +290,7 @@ export default function App() {
       playerName,
       {
         onStateChange: (next) => {
+          saveGuestSession(roomCode, playerName);
           setGameState(next);
           setStatusMessage('');
           setErrorMessage('');
