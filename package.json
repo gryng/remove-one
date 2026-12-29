@@ -12,6 +12,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
+    "firebase": "^13.5.1",
     "lucide-react": "^0.469.0",
     "peerjs": "^1.5.5",
     "qrcode": "^1.5.4",

@@ -12,8 +12,8 @@ import {
   saveGuestSession,
   saveHostSession,
 } from './network/protocol';
-import { PeerHostController } from './network/peerHost';
-import { ClientConnectionStatus, PeerClientController } from './network/peerClient';
+import { FirestoreHostController } from './network/firestoreHost';
+import { ClientConnectionStatus, FirestoreClientController } from './network/firestoreClient';
 import { soundEngine } from './audio/soundEngine';
 import { voiceEngine } from './audio/voiceEngine';
 import { HomeView } from './components/HomeView';
@@ -52,8 +52,8 @@ export default function App() {
   const [muted, setMuted] = useState<boolean>(false);
 
   const localPlayerIdRef = useRef<string>(getOrCreateLocalPlayerId());
-  const hostRef = useRef<PeerHostController | null>(null);
-  const clientRef = useRef<PeerClientController | null>(null);
+  const hostRef = useRef<FirestoreHostController | null>(null);
+  const clientRef = useRef<FirestoreClientController | null>(null);
   const hostJoinedRef = useRef<boolean>(false);
   const hostViewTabRef = useRef<'board' | 'player'>('board');
 
@@ -129,7 +129,7 @@ export default function App() {
   useEffect(() => {
     const savedHost = !initialRoomCode ? loadHostSession() : null;
     if (savedHost) {
-      const host = new PeerHostController(
+      const host = new FirestoreHostController(
         savedHost.state.roomCode,
         {
           onStateChange: (next) => {
@@ -232,7 +232,7 @@ export default function App() {
       }
     }
 
-    const host = new PeerHostController(roomCode, {
+    const host = new FirestoreHostController(roomCode, {
       onStateChange: (next) => {
         setGameState(next);
         saveHostSession({
@@ -284,7 +284,7 @@ export default function App() {
       // ignore
     }
 
-    const client = new PeerClientController(
+    const client = new FirestoreClientController(
       roomCode,
       localPlayerIdRef.current,
       playerName,
