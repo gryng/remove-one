@@ -12,6 +12,7 @@ import {
 import { PeerHostController } from './network/peerHost';
 import { ClientConnectionStatus, PeerClientController } from './network/peerClient';
 import { soundEngine } from './audio/soundEngine';
+import { voiceEngine } from './audio/voiceEngine';
 import { HomeView } from './components/HomeView';
 import { LobbyView } from './components/LobbyView';
 import { BoardView } from './components/BoardView';
@@ -133,6 +134,7 @@ export default function App() {
   const handleToggleMute = () => {
     soundEngine.unlock();
     const next = soundEngine.toggleMute();
+    voiceEngine.setMuted(next);
     setMuted(next);
   };
 

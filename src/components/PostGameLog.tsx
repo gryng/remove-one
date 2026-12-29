@@ -1,6 +1,8 @@
+import { useEffect } from 'react';
 import { Award, Crown, RotateCcw, Skull, ScrollText } from 'lucide-react';
 import { getFinalRankings } from '../game/engine';
 import { GameState } from '../game/types';
+import { voiceEngine } from '../audio/voiceEngine';
 
 interface PostGameLogProps {
   state: GameState;
@@ -12,6 +14,12 @@ interface PostGameLogProps {
 export function PostGameLog({ state, isHost, onPlayAgain, onLeaveRoom }: PostGameLogProps) {
   const rankings = getFinalRankings(state);
   const isSurvival = state.settings.mode === 'survival';
+
+  useEffect(() => {
+    if (isHost) {
+      voiceEngine.play('final_result');
+    }
+  }, [isHost]);
 
   return (
     <div style={{ maxWidth: 1120, margin: '0 auto', padding: '24px 16px 56px' }}>

@@ -797,10 +797,51 @@ button.pcard-normal:hover:not(:disabled) {
 .stage-tension-vignette {
   position: absolute;
   inset: 0;
-  background: radial-gradient(circle at 50% 50%, transparent 22%, rgba(0, 0, 0, 0.72) 80%);
+  background: radial-gradient(circle at 50% 50%, transparent 22%, rgba(0, 0, 0, 0.78) 80%);
   pointer-events: none;
   z-index: 8;
   transition: opacity 0.35s ease;
+}
+
+@keyframes showdownCutin {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.84);
+    letter-spacing: 0.34em;
+  }
+  20% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.02);
+    letter-spacing: 0.16em;
+  }
+  82% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+    letter-spacing: 0.16em;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.06);
+    letter-spacing: 0.22em;
+  }
+}
+
+.showdown-cutin {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 35;
+  width: 88%;
+  max-width: 480px;
+  padding: 18px 20px;
+  text-align: center;
+  border-top: 2px solid rgba(255, 217, 120, 0.85);
+  border-bottom: 2px solid rgba(255, 217, 120, 0.85);
+  background: linear-gradient(90deg, transparent, rgba(9, 9, 15, 0.92) 18%, rgba(28, 22, 10, 0.96) 50%, rgba(9, 9, 15, 0.92) 82%, transparent);
+  box-shadow: 0 0 50px rgba(0, 0, 0, 0.9);
+  pointer-events: none;
+  animation: showdownCutin 1.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 /* ===== Home Hero Subtle Animations ===== */

@@ -36,7 +36,7 @@ export function RoundStartOverlay({ state }: RoundStartOverlayProps) {
     lastKeyRef.current = triggerKey;
 
     setVisible(true);
-    const timer = setTimeout(() => setVisible(false), 2600);
+    const timer = setTimeout(() => setVisible(false), 3400);
     return () => clearTimeout(timer);
   }, [roundKey, state.phase, state.round, state.isSuddenDeath]);
 

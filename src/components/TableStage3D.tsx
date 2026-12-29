@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Award, Ban, Flame, Lock, ShieldCheck, Snowflake, Sparkles, Trophy } from 'lucide-react';
 import { GameState, PlayerState } from '../game/types';
 import { soundEngine } from '../audio/soundEngine';
+import { voiceEngine } from '../audio/voiceEngine';
 import { AvatarMood, PlayerAvatar } from './PlayerAvatar';
 import { FlipRevealCard, PlayingCard } from './PlayingCard';
 
@@ -24,7 +25,7 @@ interface SeatPosition {
   cardY: number; // %
 }
 
-type RevealStagePhase = 'tension' | 'flip' | 'lockon' | 'clash' | 'winner';
+type RevealStagePhase = 'intro' | 'flipping' | 'lockon' | 'clash' | 'winner';
 
 export function TableStage3D({
   state,
@@ -33,72 +34,127 @@ export function TableStage3D({
   compact = false,
   fillHeight = false,
 }: TableStage3DProps) {
-  // 5-stage dramatic showdown choreography during phase2_reveal
-  const [revealPhase, setRevealPhase] = useState<RevealStagePhase>('tension');
+  // Dramatic showdown choreography during phase2_reveal:
+  // 1. intro ("勝負開始" cut-in, 1.85s)
+  // 2. flipping (one by one from LARGEST chosen card down to SMALLEST, 850ms each)
+  // 3. lockon (clashed cards blink red, 850ms)
+  // 4. clash (shockwave shatter, 1.5s)
+  // 5. winner (smallest unique card glows gold with crown)
+  const [revealPhase, setRevealPhase] = useState<RevealStagePhase>('intro');
+  const [revealedCount, setRevealedCount] = useState<number>(0);
+
+  // Order entries by chosenCard DESCENDING (largest card flips first -> smallest last for maximum suspense)
+  const revealOrderMap = useMemo(() => {
+    const map = new Map<string, number>();
+    const entries = state.lastRoundResult?.entries;
+    if (!entries) return map;
+    const sorted = [...entries].sort((a, b) => b.chosenCard - a.chosenCard);
+    sorted.forEach((entry, idx) => {
+      map.set(entry.playerId, idx);
+    });
+    return map;
+  }, [state.lastRoundResult]);
 
   useEffect(() => {
     if (state.phase !== 'phase2_reveal' || !state.lastRoundResult) {
-      setRevealPhase('tension');
+      setRevealPhase('intro');
+      setRevealedCount(0);
       return;
     }
 
     const result = state.lastRoundResult;
+    const totalCards = result.entries.length;
     const hasClash = result.clashedNumbers.length > 0;
     const timers: ReturnType<typeof setTimeout>[] = [];
 
-    // Stage 1: Tension heartbeat buildup (facedown)
-    setRevealPhase('tension');
-    if (playAudio) soundEngine.playTensionDrumroll();
+    const INTRO_MS = 1850;
+    const FLIP_STEP_MS = 850;
+    const POST_FLIP_PAUSE_MS = 1000;
+    const LOCKON_MS = 850;
+    const CLASH_MS = 1500;
 
-    // Stage 2: Staggered 3D wave flip open
+    // Stage 1: "勝負開始" cut-in + tension drumroll
+    setRevealPhase('intro');
+    setRevealedCount(0);
+    if (playAudio) {
+      soundEngine.playTensionDrumroll();
+      voiceEngine.play('showdown_start');
+    }
+
+    // Stage 2: Reveal one card at a time from largest number to smallest
     timers.push(
       setTimeout(() => {
-        setRevealPhase('flip');
-        if (playAudio) {
-          result.entries.forEach((_, idx) => {
-            soundEngine.playCardFlip(idx * 0.09);
-          });
-        }
-      }, 1150),
+        setRevealPhase('flipping');
+      }, INTRO_MS),
     );
+
+    for (let i = 0; i < totalCards; i++) {
+      timers.push(
+        setTimeout(() => {
+          setRevealedCount(i + 1);
+          if (playAudio) {
+            soundEngine.playCardFlip(0);
+          }
+        }, INTRO_MS + i * FLIP_STEP_MS),
+      );
+    }
+
+    const allFlippedAt = INTRO_MS + Math.max(0, totalCards - 1) * FLIP_STEP_MS + 650;
 
     if (hasClash) {
       // Stage 3: Clash lock-on warning blink
+      const lockOnAt = allFlippedAt + POST_FLIP_PAUSE_MS;
       timers.push(
         setTimeout(() => {
           setRevealPhase('lockon');
           if (playAudio) soundEngine.playClashLockOn();
-        }, 2350),
+        }, lockOnAt),
       );
 
-      // Stage 4: Clash shockwave shatter
+      // Stage 4: Clash shockwave shatter + voice
+      const clashAt = lockOnAt + LOCKON_MS;
       timers.push(
         setTimeout(() => {
           setRevealPhase('clash');
-          if (playAudio) soundEngine.playClash();
-        }, 2950),
+          if (playAudio) {
+            soundEngine.playClash();
+            voiceEngine.play('clash');
+          }
+        }, clashAt),
       );
 
       // Stage 5: Winner golden spotlight (or draw)
+      const winnerAt = clashAt + CLASH_MS;
       timers.push(
         setTimeout(() => {
           setRevealPhase('winner');
           if (playAudio) {
-            if (result.winnerId) soundEngine.playWinner();
-            else soundEngine.playDraw();
+            if (result.winnerId) {
+              soundEngine.playWinner();
+              voiceEngine.play('round_winner');
+            } else {
+              soundEngine.playDraw();
+              voiceEngine.play('round_draw');
+            }
           }
-        }, 4050),
+        }, winnerAt),
       );
     } else {
-      // No clashes -> directly illuminate smallest unique card
+      // No clashes -> pause briefly after last card flips, then declare winner
+      const winnerAt = allFlippedAt + POST_FLIP_PAUSE_MS;
       timers.push(
         setTimeout(() => {
           setRevealPhase('winner');
           if (playAudio) {
-            if (result.winnerId) soundEngine.playWinner();
-            else soundEngine.playDraw();
+            if (result.winnerId) {
+              soundEngine.playWinner();
+              voiceEngine.play('round_winner');
+            } else {
+              soundEngine.playDraw();
+              voiceEngine.play('round_draw');
+            }
           }
-        }, 2350),
+        }, winnerAt),
       );
     }
 
@@ -185,7 +241,7 @@ export function TableStage3D({
   };
 
   const avatarSize = compact ? 38 : 54;
-  const isTensionDim = state.phase === 'phase2_reveal' && revealPhase === 'tension';
+  const isTensionDim = state.phase === 'phase2_reveal' && revealPhase === 'intro';
 
   // Dedicated non-overlapping announcement banner rendered BELOW the 3D table so cards are never covered
   const renderOutcomeBanner = () => {
@@ -198,17 +254,17 @@ export function TableStage3D({
     }
 
     if (state.phase === 'phase2_reveal' && result) {
-      if (revealPhase === 'tension') {
+      if (revealPhase === 'intro') {
         return (
-          <div className="badge badge-gold" style={{ fontSize: compact ? '0.84rem' : '1.05rem', padding: '8px 18px', letterSpacing: '0.1em' }}>
-            SHOWDOWN — カード一斉オープン...!!
+          <div className="badge badge-gold" style={{ fontSize: compact ? '0.84rem' : '1.05rem', padding: '8px 18px', letterSpacing: '0.12em' }}>
+            SHOWDOWN — 勝負開始！大きい数字からオープン...
           </div>
         );
       }
-      if (revealPhase === 'flip') {
+      if (revealPhase === 'flipping') {
         return (
-          <div className="badge badge-gold animate-survive" style={{ fontSize: compact ? '0.88rem' : '1.12rem', padding: '8px 20px' }}>
-            OPEN!!
+          <div className="badge badge-gold" style={{ fontSize: compact ? '0.84rem' : '1.06rem', padding: '8px 18px' }}>
+            大きい数字からオープン中...（{Math.min(revealedCount, result.entries.length)} / {result.entries.length}）
           </div>
         );
       }
@@ -347,11 +403,38 @@ export function TableStage3D({
           }}
         />
 
-        {/* Suspense Vignette Dim during Tension Buildup */}
+        {/* Suspense Vignette Dim during Showdown Intro */}
         <div
           className="stage-tension-vignette"
           style={{ opacity: isTensionDim ? 1 : 0 }}
         />
+
+        {/* Dramatic "勝負開始" Cut-In right before cards begin flipping */}
+        {isTensionDim && (
+          <div className="showdown-cutin">
+            <div
+              className="font-display"
+              style={{
+                fontSize: compact ? '0.72rem' : '0.95rem',
+                color: 'var(--gold)',
+                letterSpacing: '0.28em',
+                marginBottom: 4,
+              }}
+            >
+              SHOWDOWN
+            </div>
+            <div
+              style={{
+                fontSize: compact ? '1.55rem' : '2.45rem',
+                fontWeight: 900,
+                color: 'var(--gold-bright)',
+                textShadow: '0 0 28px rgba(255, 217, 120, 0.75)',
+              }}
+            >
+              勝負開始
+            </div>
+          </div>
+        )}
 
         {/* 3D Tilted Felt & Brass Rim Table */}
         <div className="table-3d-scene">
@@ -385,7 +468,7 @@ export function TableStage3D({
         </div>
 
         {/* Cards Placed on the Felt Surface (higher zIndex than nameplates so cards are always crisp and visible) */}
-        {seats.map(({ player, cardX, cardY }, seatOrderIdx) => {
+        {seats.map(({ player, cardX, cardY }) => {
           if (!participatingSet.has(player.id)) return null;
 
           const isPhase1Ready = state.phase === 'phase1_select' && player.hasSelectedPhase1;
@@ -397,7 +480,14 @@ export function TableStage3D({
 
           const entry = result?.entries.find((e) => e.playerId === player.id);
 
-          const isFlipped = revealPhase !== 'tension';
+          const revealRank = revealOrderMap.get(player.id) ?? 0;
+          const isFlipped =
+            revealPhase === 'lockon' ||
+            revealPhase === 'clash' ||
+            revealPhase === 'winner' ||
+            (revealPhase === 'flipping' && revealRank < revealedCount);
+          const isWaitingToFlip =
+            revealPhase === 'intro' || (revealPhase === 'flipping' && !isFlipped);
           const isClashLockOn = revealPhase === 'lockon' && Boolean(entry?.isClashed);
           const revealFrontVariant: 'normal' | 'clashed' | 'winner' =
             (revealPhase === 'clash' || revealPhase === 'winner') && entry?.isClashed
@@ -486,8 +576,8 @@ export function TableStage3D({
                     value={entry.chosenCard}
                     size={compact ? 'sm' : 'md'}
                     isFlipped={isFlipped}
-                    flipDelayMs={seatOrderIdx * 90}
-                    tension={revealPhase === 'tension'}
+                    flipDelayMs={0}
+                    tension={isWaitingToFlip}
                     clashLockOn={isClashLockOn}
                     frontVariant={revealFrontVariant}
                   />

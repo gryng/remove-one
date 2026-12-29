@@ -18,6 +18,7 @@ import {
 import { getParticipatingPlayers } from '../game/engine';
 import { ALL_CARDS, GameState, ROUNDS_PER_SET } from '../game/types';
 import { soundEngine } from '../audio/soundEngine';
+import { voiceEngine } from '../audio/voiceEngine';
 import { RoundStartOverlay } from './GameMasterPanel';
 import { getAvatarPalette } from './PlayerAvatar';
 import { TableStage3D } from './TableStage3D';
@@ -42,19 +43,47 @@ export function BoardView({
   onForceSubmit,
   onResetToLobby,
 }: BoardViewProps) {
-  const prevPhaseRef = useRef(state.phase);
+  const prevPhaseKeyRef = useRef('');
 
   useEffect(() => {
-    const prev = prevPhaseRef.current;
-    prevPhaseRef.current = state.phase;
-    if (prev === state.phase) return;
+    const key = `${state.round}-${state.isSuddenDeath ? 'sd' : 'n'}-${state.phase}`;
+    if (prevPhaseKeyRef.current === key) return;
+    prevPhaseKeyRef.current = key;
 
-    if (state.phase === 'phase1_reveal') {
+    if (!isHost) return;
+
+    if (state.phase === 'phase1_select') {
+      const isSurvivalR =
+        state.settings.mode === 'survival' &&
+        !state.isSuddenDeath &&
+        state.round > 0 &&
+        state.round % state.settings.survivalInterval === 0;
+      if (state.handJustReset) {
+        voiceEngine.play('hand_reset');
+      } else if (isSurvivalR) {
+        voiceEngine.play('survival_round_start');
+      } else {
+        voiceEngine.play('round_start');
+      }
+    } else if (state.phase === 'phase1_reveal') {
       soundEngine.playPhase1Reveal();
+      voiceEngine.play('phase1_reveal');
+    } else if (state.phase === 'phase2_select') {
+      voiceEngine.play('phase2_start');
     } else if (state.phase === 'survival_check' && state.lastSurvivalResult?.survivedPlayerId) {
       soundEngine.playSurvive();
+      voiceEngine.play('survival_winner');
     }
-  }, [state.phase, state.lastSurvivalResult]);
+  }, [
+    isHost,
+    state.phase,
+    state.round,
+    state.isSuddenDeath,
+    state.handJustReset,
+    state.settings.mode,
+    state.settings.survivalInterval,
+    state.lastSurvivalResult,
+  ]);
 
   const participants = getParticipatingPlayers(state);
   const activeStandings = state.players

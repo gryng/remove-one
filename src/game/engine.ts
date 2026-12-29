@@ -234,7 +234,7 @@ export function selectPhase1Cards(
     return {
       ...nextState,
       phase: 'phase1_reveal',
-      phaseEndsAt: now + 2000,
+      phaseEndsAt: now + 3400,
     };
   }
 

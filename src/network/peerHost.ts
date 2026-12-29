@@ -361,11 +361,15 @@ export class PeerHostController {
     // Only auto-transition from the reveal animation to the round_result summary;
     // advancing from round_result / survival_check to the next round is always GM-controlled.
     if (nextState.phase === 'phase2_reveal') {
+      const count = nextState.lastRoundResult?.entries.length ?? 2;
+      const hasClash = (nextState.lastRoundResult?.clashedNumbers.length ?? 0) > 0;
+      const revealDurationMs =
+        1850 + Math.max(0, count - 1) * 850 + 650 + 1000 + (hasClash ? 2350 : 0) + 2200;
       this.autoAdvanceTimeout = setTimeout(() => {
         if (!this.destroyed && this.state.phase === 'phase2_reveal') {
           this.setState(advanceFromReveal(this.state, Date.now()));
         }
-      }, 7200);
+      }, revealDurationMs);
     }
   }
 
