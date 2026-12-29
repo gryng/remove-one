@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Loader2, Monitor, Smartphone } from 'lucide-react';
+import { AlertTriangle, Loader2, Monitor, RefreshCw, Smartphone } from 'lucide-react';
 import { CardNumber, GameSettings, GameState } from './game/types';
 import { sanitizeStateForViewer } from './game/engine';
 import {
+  clearGuestSession,
   clearHostSession,
   generateRoomCode,
   getOrCreateLocalPlayerId,
+  loadGuestSession,
   loadHostSession,
+  saveGuestSession,
   saveHostSession,
 } from './network/protocol';
 import { PeerHostController } from './network/peerHost';
@@ -56,6 +59,8 @@ export default function App() {
   hostJoinedRef.current = hostJoinedAsPlayer;
   hostViewTabRef.current = hostViewTab;
 
+  const lastGuestTargetRef = useRef<{ roomCode: string; playerName: string } | null>(null);
+
   const initialRoomCode = getRoomCodeFromUrl();
   const initialPlayerName = getSavedPlayerName();
 
@@ -72,44 +77,98 @@ export default function App() {
     };
   }, []);
 
-  // Auto-restore host room if the host accidentally reloads the page
+  // Keep screen awake during active host/guest sessions (prevents mobile/TV sleep disconnects)
   useEffect(() => {
-    if (initialRoomCode) return;
-    const saved = loadHostSession();
-    if (!saved) return;
+    if (role === 'none') return;
+    let wakeLock: { release: () => Promise<void> } | null = null;
+    let cancelled = false;
 
-    const host = new PeerHostController(
-      saved.state.roomCode,
-      {
-        onStateChange: (next) => {
-          setGameState(next);
-          saveHostSession({
-            state: next,
-            hostJoinedAsPlayer: hostJoinedRef.current,
-            hostViewTab: hostViewTabRef.current,
-          });
-        },
-        onStatusChange: (status, err) => {
-          if (status === 'connecting') {
-            setStatusMessage('リロードからルームを復帰中...');
-          } else if (status === 'open') {
-            setStatusMessage('');
-            setErrorMessage('');
-          } else if (status === 'error') {
-            setErrorMessage(err || 'ルームの復帰に失敗しました。');
-          }
-        },
-      },
-      saved.state.settings,
-      saved.state,
-    );
+    const acquire = async () => {
+      try {
+        const nav = navigator as unknown as {
+          wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> };
+        };
+        if (nav.wakeLock && !cancelled && document.visibilityState === 'visible') {
+          wakeLock = await nav.wakeLock.request('screen');
+        }
+      } catch {
+        // Wake Lock not supported or rejected (safe to ignore)
+      }
+    };
 
-    hostRef.current = host;
-    setRole('host');
-    setHostJoinedAsPlayer(saved.hostJoinedAsPlayer);
-    setHostViewTab(saved.hostViewTab);
-    setGameState(host.getState());
-    host.start();
+    const onVis = () => {
+      if (document.visibilityState === 'visible') {
+        acquire();
+      }
+    };
+
+    acquire();
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', onVis);
+      wakeLock?.release().catch(() => {});
+    };
+  }, [role]);
+
+  // Warn host before accidentally closing/reloading tab during an active game
+  useEffect(() => {
+    if (role !== 'host' || !gameState || gameState.phase === 'lobby' || gameState.phase === 'finished') {
+      return;
+    }
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [role, gameState?.phase]);
+
+  // Auto-restore host or guest session if the browser was accidentally reloaded
+  useEffect(() => {
+    const savedHost = !initialRoomCode ? loadHostSession() : null;
+    if (savedHost) {
+      const host = new PeerHostController(
+        savedHost.state.roomCode,
+        {
+          onStateChange: (next) => {
+            setGameState(next);
+            saveHostSession({
+              state: next,
+              hostJoinedAsPlayer: hostJoinedRef.current,
+              hostViewTab: hostViewTabRef.current,
+            });
+          },
+          onStatusChange: (status, err) => {
+            if (status === 'connecting') {
+              setStatusMessage('リロードからルームを復帰中...');
+            } else if (status === 'open') {
+              setStatusMessage('');
+              setErrorMessage('');
+            } else if (status === 'error') {
+              setErrorMessage(err || 'ルームの復帰に失敗しました。');
+            }
+          },
+        },
+        savedHost.state.settings,
+        savedHost.state,
+      );
+
+      hostRef.current = host;
+      setRole('host');
+      setHostJoinedAsPlayer(savedHost.hostJoinedAsPlayer);
+      setHostViewTab(savedHost.hostViewTab);
+      setGameState(host.getState());
+      host.start();
+      return;
+    }
+
+    // If not hosting, check if a guest session was saved for this room (or general reload)
+    const savedGuest = loadGuestSession();
+    if (savedGuest && (!initialRoomCode || savedGuest.roomCode === initialRoomCode)) {
+      handleJoinRoom(savedGuest.roomCode, savedGuest.playerName);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialRoomCode]);
 
   // Persist host UI tab changes too
@@ -138,8 +197,12 @@ export default function App() {
     setMuted(next);
   };
 
-  const cleanupSession = (clearSavedHost = true) => {
-    if (clearSavedHost) clearHostSession();
+  const cleanupSession = (clearSaved = true) => {
+    if (clearSaved) {
+      clearHostSession();
+      clearGuestSession();
+    }
+    voiceEngine.stop();
     hostRef.current?.destroy();
     hostRef.current = null;
     clientRef.current?.destroy();
@@ -206,6 +269,8 @@ export default function App() {
   const handleJoinRoom = (roomCode: string, playerName: string) => {
     soundEngine.unlock();
     cleanupSession(true);
+    lastGuestTargetRef.current = { roomCode, playerName };
+    saveGuestSession(roomCode, playerName);
     try {
       localStorage.setItem('remove_one_player_name', playerName);
     } catch {
@@ -232,6 +297,9 @@ export default function App() {
           } else if (status === 'reconnecting') {
             setStatusMessage(msg || '再接続中...');
           } else if (status === 'error' || status === 'kicked') {
+            if (status === 'kicked') {
+              clearGuestSession();
+            }
             setStatusMessage('');
             setErrorMessage(msg || '接続エラーが発生しました。');
           }
@@ -327,10 +395,26 @@ export default function App() {
           {errorMessage ? (
             <>
               <AlertTriangle size={36} color="#ef4444" style={{ marginBottom: 12 }} />
-              <div style={{ fontWeight: 700, marginBottom: 16, lineHeight: 1.5 }}>{errorMessage}</div>
-              <button type="button" className="btn-primary" onClick={() => cleanupSession(true)}>
-                トップへ戻る
-              </button>
+              <div style={{ fontWeight: 700, marginBottom: 18, lineHeight: 1.5 }}>{errorMessage}</div>
+              <div style={{ display: 'flex', justifyContent: 'center', gap: 10, flexWrap: 'wrap' }}>
+                {role === 'guest' && lastGuestTargetRef.current && (
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    onClick={() => {
+                      const target = lastGuestTargetRef.current;
+                      if (target) handleJoinRoom(target.roomCode, target.playerName);
+                    }}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                  >
+                    <RefreshCw size={16} />
+                    再接続する
+                  </button>
+                )}
+                <button type="button" className="btn-secondary" onClick={() => cleanupSession(true)}>
+                  トップへ戻る
+                </button>
+              </div>
             </>
           ) : (
             <>

@@ -206,7 +206,7 @@ export function selectPhase1Cards(
 
   const participants = getParticipatingPlayers(state);
   const player = participants.find((p) => p.id === playerId);
-  if (!player) return state;
+  if (!player || player.hasSelectedPhase1) return state;
 
   const [c1, c2] = cards;
   if (c1 === c2) return state;
@@ -262,7 +262,7 @@ export function selectPhase2Card(
 
   const participants = getParticipatingPlayers(state);
   const player = participants.find((p) => p.id === playerId);
-  if (!player || !player.selectedTwo) return state;
+  if (!player || !player.selectedTwo || player.hasSelectedPhase2) return state;
 
   const [c1, c2] = player.selectedTwo;
   if (chosenCard !== c1 && chosenCard !== c2) return state;

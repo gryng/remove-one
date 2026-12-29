@@ -507,4 +507,23 @@ describe('REMOVE ONE core game engine', () => {
     expect(bobInR2.players[0].frozenCard).toBe(5); // public!
     expect(bobInR2.players[0].usedCards).toEqual([]); // hidden when showCardCounting=false
   });
+
+  it('ignores duplicate Phase 1 and Phase 2 submissions after a player has locked in', () => {
+    let state = startGame(setupLobby(['Alice', 'Bob', 'Carol']), 0);
+
+    state = selectPhase1Cards(state, 'p1', [2, 5], 100);
+    // Duplicate attempt to overwrite Alice's locked pair must be ignored
+    state = selectPhase1Cards(state, 'p1', [7, 8], 120);
+    expect(state.players[0].selectedTwo).toEqual([2, 5]);
+
+    state = selectPhase1Cards(state, 'p2', [3, 6], 130);
+    state = selectPhase1Cards(state, 'p3', [4, 7], 140);
+    state = startPhase2(state, 200);
+
+    state = selectPhase2Card(state, 'p1', 2);
+    // Duplicate attempt to overwrite Alice's locked choice must be ignored
+    state = selectPhase2Card(state, 'p1', 5);
+    expect(state.players[0].chosenCard).toBe(2);
+    expect(state.players[0].removedCard).toBe(5);
+  });
 });

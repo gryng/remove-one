@@ -30,11 +30,13 @@ export class PeerClientController {
   private destroyed = false;
   private hasReceivedState = false;
   private attemptCount = 0;
+  private lastPongAt = Date.now();
 
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private handshakeTimer: ReturnType<typeof setTimeout> | null = null;
   private joinRetryInterval: ReturnType<typeof setInterval> | null = null;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
+  private boundResumeCheck: (() => void) | null = null;
 
   constructor(
     roomCode: string,
@@ -46,12 +48,45 @@ export class PeerClientController {
     this.playerId = playerId;
     this.playerName = playerName;
     this.callbacks = callbacks;
+
+    if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+      this.boundResumeCheck = () => {
+        if (this.destroyed) return;
+        if (document.visibilityState === 'visible') {
+          this.verifyConnectionOnResume();
+        }
+      };
+      document.addEventListener('visibilitychange', this.boundResumeCheck);
+      window.addEventListener('online', this.boundResumeCheck);
+    }
+  }
+
+  private verifyConnectionOnResume(): void {
+    if (this.destroyed) return;
+    if (!this.conn || !this.conn.open) {
+      this.scheduleReconnect('画面復帰を検知しました。再接続中...');
+      return;
+    }
+    const dc = (this.conn as unknown as { dataChannel?: RTCDataChannel }).dataChannel;
+    if (dc && dc.readyState !== 'open') {
+      this.scheduleReconnect('接続が切断されていました。再接続中...');
+      return;
+    }
+    // Probe host immediately on wake; if pong doesn't arrive within 3.5s, reconnect
+    const probeSentAt = Date.now();
+    this.send({ type: 'ping' });
+    setTimeout(() => {
+      if (!this.destroyed && this.lastPongAt < probeSentAt) {
+        this.scheduleReconnect('ホスト応答なし。自動再接続中...');
+      }
+    }, 3500);
   }
 
   public connect(): void {
     if (this.destroyed) return;
     this.clearTimers();
     this.attemptCount += 1;
+    this.lastPongAt = Date.now();
     this.callbacks.onStatusChange(
       'connecting',
       `ルーム ${this.roomCode} に接続中...（サーバー接続）`,
@@ -93,11 +128,17 @@ export class PeerClientController {
       }
     });
 
+    // Heartbeat every 10s + silent disconnect watchdog (26s without pong)
     this.pingTimer = setInterval(() => {
+      if (this.destroyed) return;
       if (this.conn?.open) {
+        if (this.hasReceivedState && Date.now() - this.lastPongAt > 26000) {
+          this.scheduleReconnect('通信が途絶えました。自動再接続中...');
+          return;
+        }
         this.send({ type: 'ping' });
       }
-    }, 15000);
+    }, 10000);
   }
 
   private openConnectionToHost(): void {
@@ -181,6 +222,7 @@ export class PeerClientController {
         case 'state':
           this.hasReceivedState = true;
           this.attemptCount = 0;
+          this.lastPongAt = Date.now();
           this.clearJoinRetry();
           this.clearHandshakeTimer();
           this.callbacks.onStatusChange('connected');
@@ -196,6 +238,7 @@ export class PeerClientController {
           this.callbacks.onStatusChange('kicked', 'ホストによりルームから退出されました。');
           break;
         case 'pong':
+          this.lastPongAt = Date.now();
           break;
       }
     });
@@ -309,6 +352,11 @@ export class PeerClientController {
   public destroy(): void {
     this.destroyed = true;
     this.clearTimers();
+    if (this.boundResumeCheck && typeof window !== 'undefined' && typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.boundResumeCheck);
+      window.removeEventListener('online', this.boundResumeCheck);
+      this.boundResumeCheck = null;
+    }
     try {
       this.conn?.close();
     } catch {

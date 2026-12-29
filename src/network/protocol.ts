@@ -115,3 +115,48 @@ export function clearHostSession(): void {
     // ignore
   }
 }
+
+const GUEST_SESSION_KEY = 'remove_one_guest_session_v1';
+const GUEST_SESSION_TTL_MS = 4 * 60 * 60 * 1000;
+
+export interface StoredGuestSession {
+  roomCode: string;
+  playerName: string;
+  savedAt: number;
+}
+
+export function saveGuestSession(roomCode: string, playerName: string): void {
+  try {
+    const payload: StoredGuestSession = {
+      roomCode: normalizeRoomCode(roomCode),
+      playerName: playerName.trim(),
+      savedAt: Date.now(),
+    };
+    localStorage.setItem(GUEST_SESSION_KEY, JSON.stringify(payload));
+  } catch {
+    // ignore
+  }
+}
+
+export function loadGuestSession(): StoredGuestSession | null {
+  try {
+    const raw = localStorage.getItem(GUEST_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as StoredGuestSession;
+    if (!parsed?.roomCode || !parsed?.playerName || Date.now() - parsed.savedAt > GUEST_SESSION_TTL_MS) {
+      localStorage.removeItem(GUEST_SESSION_KEY);
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function clearGuestSession(): void {
+  try {
+    localStorage.removeItem(GUEST_SESSION_KEY);
+  } catch {
+    // ignore
+  }
+}

@@ -53,7 +53,9 @@ export class PeerHostController {
   private autoAdvanceTimeout: ReturnType<typeof setTimeout> | null = null;
   private retryOpenTimeout: ReturnType<typeof setTimeout> | null = null;
   private openRetryCount = 0;
+  private lastAdvanceAt = 0;
   private destroyed = false;
+  private boundHostResume: (() => void) | null = null;
 
   constructor(
     roomCode: string,
@@ -73,6 +75,21 @@ export class PeerHostController {
       this.state = createInitialGameState(roomCode, initialSettings);
     }
     this.callbacks = callbacks;
+
+    if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+      this.boundHostResume = () => {
+        if (this.destroyed || !this.peer || this.peer.destroyed) return;
+        if (document.visibilityState === 'visible' && this.peer.disconnected) {
+          try {
+            this.peer.reconnect();
+          } catch {
+            // ignore
+          }
+        }
+      };
+      document.addEventListener('visibilitychange', this.boundHostResume);
+      window.addEventListener('online', this.boundHostResume);
+    }
   }
 
   public getState(): GameState {
@@ -311,19 +328,22 @@ export class PeerHostController {
   }
 
   public hostAdvance(): void {
+    const now = Date.now();
+    if (now - this.lastAdvanceAt < 450) return;
+    this.lastAdvanceAt = now;
     this.clearAutoAdvance();
     switch (this.state.phase) {
       case 'phase1_reveal':
-        this.setState(startPhase2(this.state, Date.now()));
+        this.setState(startPhase2(this.state, now));
         break;
       case 'phase2_reveal':
-        this.setState(advanceFromReveal(this.state, Date.now()));
+        this.setState(advanceFromReveal(this.state, now));
         break;
       case 'round_result':
-        this.setState(advanceFromRoundResult(this.state, Date.now()));
+        this.setState(advanceFromRoundResult(this.state, now));
         break;
       case 'survival_check':
-        this.setState(advanceFromSurvivalCheck(this.state, Date.now()));
+        this.setState(advanceFromSurvivalCheck(this.state, now));
         break;
       default:
         break;
@@ -405,6 +425,11 @@ export class PeerHostController {
   public destroy(): void {
     this.destroyed = true;
     this.clearAutoAdvance();
+    if (this.boundHostResume && typeof window !== 'undefined' && typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.boundHostResume);
+      window.removeEventListener('online', this.boundHostResume);
+      this.boundHostResume = null;
+    }
     if (this.retryOpenTimeout) {
       clearTimeout(this.retryOpenTimeout);
       this.retryOpenTimeout = null;
