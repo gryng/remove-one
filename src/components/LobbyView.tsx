@@ -512,7 +512,7 @@ export function LobbyView({
               </SettingRow>
             )}
 
-            <SettingRow label="ラウンド進行">
+            <SettingRow label="オープン演出後の進行">
               {isHost ? (
                 <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
                   <input
@@ -523,10 +523,10 @@ export function LobbyView({
                     }
                     style={{ width: 17, height: 17, accentColor: 'var(--gold)' }}
                   />
-                  <span>{s.autoAdvance ? '自動進行（手動スキップ可）' : 'ホスト手動進行'}</span>
+                  <span>{s.autoAdvance ? '結果表示まで自動（次RはGM操作）' : 'すべてGM手動進行'}</span>
                 </label>
               ) : (
-                <span>{s.autoAdvance ? '自動進行' : 'ホスト手動進行'}</span>
+                <span>{s.autoAdvance ? '結果表示まで自動' : 'GM手動進行'}</span>
               )}
             </SettingRow>
 

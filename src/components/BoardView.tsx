@@ -144,61 +144,51 @@ export function BoardView({
     <div className="board-shell">
       <RoundStartOverlay state={state} />
 
-      {/* Top Bar: Room Info + Phase + Prominent Host Action Controls (always reachable, zero scroll!) */}
+      {/* Ultra-compact Top Control Strip so the 3D table takes maximum screen space */}
       <div
-        className="panel"
         style={{
-          padding: '8px 14px',
+          padding: '4px 10px',
+          borderRadius: 12,
+          background: 'rgba(18, 19, 29, 0.85)',
+          border: '1px solid var(--border-subtle)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: 10,
+          gap: 8,
           flexWrap: 'wrap',
           flexShrink: 0,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <div
-            className="font-display"
-            style={{
-              fontWeight: 900,
-              fontSize: '1.08rem',
-              color: 'var(--gold-bright)',
-              letterSpacing: '0.08em',
-            }}
-          >
-            REMOVE ONE
-          </div>
-
-          <span className="badge badge-gold font-mono" style={{ fontSize: '0.76rem' }}>
-            SET {state.setNumber} · R{state.round}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <span className="badge badge-gold font-mono" style={{ fontSize: '0.72rem', padding: '2px 8px' }}>
+            S{state.setNumber}·R{state.round}
             {state.settings.mode === 'points'
               ? `/${state.settings.totalRounds}`
               : ` (${state.roundInSet}/${ROUNDS_PER_SET})`}
           </span>
 
           {state.isSuddenDeath && (
-            <span className="badge badge-crimson" style={{ fontSize: '0.74rem' }}>
-              <Flame size={12} /> SUDDEN DEATH
+            <span className="badge badge-crimson" style={{ fontSize: '0.7rem', padding: '2px 7px' }}>
+              <Flame size={11} /> SD
             </span>
           )}
 
           {isSurvivalRound && (
-            <span className="badge badge-emerald" style={{ fontSize: '0.74rem' }}>
-              <Sparkles size={12} /> 勝ち抜け判定R
+            <span className="badge badge-emerald" style={{ fontSize: '0.7rem', padding: '2px 7px' }}>
+              <Sparkles size={11} /> 勝ち抜けR
             </span>
           )}
 
           {state.handJustReset && state.phase === 'phase1_select' && (
-            <span className="badge badge-ice" style={{ fontSize: '0.74rem' }}>
-              <RefreshCw size={11} /> 手札リセット
+            <span className="badge badge-ice" style={{ fontSize: '0.7rem', padding: '2px 7px' }}>
+              <RefreshCw size={10} /> リセット
             </span>
           )}
 
           <span
             style={{
               fontWeight: 800,
-              fontSize: '0.94rem',
+              fontSize: '0.84rem',
               color: state.isSuddenDeath ? '#fca5a5' : 'var(--text-primary)',
             }}
           >
@@ -206,16 +196,15 @@ export function BoardView({
           </span>
 
           {(state.phase === 'phase1_select' || state.phase === 'phase2_select') && (
-            <span className="badge badge-gold font-mono" style={{ fontSize: '0.76rem' }}>
-              完了 {readyCount}/{participants.length}
+            <span className="font-mono" style={{ fontSize: '0.76rem', color: 'var(--gold-bright)', fontWeight: 700 }}>
+              ({readyCount}/{participants.length})
             </span>
           )}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
           <TimerBadge endsAt={state.phaseEndsAt} playSound={isHost} />
 
-          {/* Primary Host Controls right at the top bar for instant access */}
           {isHost && (state.phase === 'phase1_select' || state.phase === 'phase2_select') && (
             <button
               type="button"
@@ -224,12 +213,13 @@ export function BoardView({
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: 5,
-                padding: '7px 12px',
-                fontSize: '0.8rem',
+                gap: 4,
+                padding: '5px 10px',
+                fontSize: '0.76rem',
+                borderRadius: 9,
               }}
             >
-              <FastForward size={14} />
+              <FastForward size={13} />
               強制進行
             </button>
           )}
@@ -242,13 +232,14 @@ export function BoardView({
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: 5,
-                padding: '8px 16px',
-                fontSize: '0.88rem',
+                gap: 4,
+                padding: '6px 14px',
+                fontSize: '0.84rem',
+                borderRadius: 9,
               }}
             >
               {advanceLabel}
-              <ChevronRight size={16} />
+              <ChevronRight size={15} />
             </button>
           )}
 
@@ -257,9 +248,9 @@ export function BoardView({
             className="btn-ghost"
             onClick={onToggleMute}
             title={muted ? '効果音ONにする' : '効果音ミュート'}
-            style={{ padding: 6 }}
+            style={{ padding: 5 }}
           >
-            {muted ? <VolumeX size={18} color="#fca5a5" /> : <Volume2 size={18} color="var(--gold)" />}
+            {muted ? <VolumeX size={16} color="#fca5a5" /> : <Volume2 size={16} color="var(--gold)" />}
           </button>
 
           {isHost && (
@@ -272,36 +263,17 @@ export function BoardView({
                   onResetToLobby();
                 }
               }}
-              style={{ padding: 6, color: 'var(--text-muted)' }}
+              style={{ padding: 5, color: 'var(--text-muted)' }}
             >
-              <LogOut size={16} />
+              <LogOut size={15} />
             </button>
           )}
 
-          <span className="font-mono" style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+          <span className="font-mono" style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
             {state.roomCode}
           </span>
         </div>
       </div>
-
-      {/* Phase 2 concise rule bar */}
-      {state.phase === 'phase2_select' && (
-        <div
-          style={{
-            textAlign: 'center',
-            fontSize: '0.82rem',
-            color: 'var(--gold-bright)',
-            background: 'rgba(230, 184, 76, 0.08)',
-            border: '1px solid rgba(230, 184, 76, 0.25)',
-            borderRadius: 10,
-            padding: '5px 12px',
-            fontWeight: 700,
-            flexShrink: 0,
-          }}
-        >
-          勝負する1枚を選べ。最少のカードが勝利する。ただし数字がバッティングしたら得点を獲得できない。
-        </div>
-      )}
 
       {/* Main Content: 3D Table + Standings Bar Chart Sidebar (Landscape: Row, Portrait: Column) */}
       <div className="board-main">

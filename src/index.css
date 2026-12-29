@@ -846,12 +846,12 @@ button.pcard-normal:hover:not(:disabled) {
 /* ===== Single-Screen Host Board Layout (Landscape TV & Portrait) ===== */
 .board-shell {
   height: 100dvh;
-  max-width: 1440px;
+  max-width: 1600px;
   margin: 0 auto;
-  padding: 10px 14px;
+  padding: 6px 10px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 6px;
   overflow: hidden;
 }
 
@@ -860,7 +860,7 @@ button.pcard-normal:hover:not(:disabled) {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .board-table-col {
@@ -874,8 +874,8 @@ button.pcard-normal:hover:not(:disabled) {
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  max-height: 36%;
+  gap: 6px;
+  max-height: 30%;
   overflow-y: auto;
 }
 
@@ -884,7 +884,7 @@ button.pcard-normal:hover:not(:disabled) {
     flex-direction: row;
   }
   .board-side-col {
-    width: 310px;
+    width: 280px;
     max-height: none;
     height: 100%;
   }
