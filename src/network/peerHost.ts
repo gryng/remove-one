@@ -50,6 +50,7 @@ export class PeerHostController {
   private state: GameState;
   private callbacks: PeerHostCallbacks;
   private timerInterval: ReturnType<typeof setInterval> | null = null;
+  private signalingKeepaliveInterval: ReturnType<typeof setInterval> | null = null;
   private autoAdvanceTimeout: ReturnType<typeof setTimeout> | null = null;
   private retryOpenTimeout: ReturnType<typeof setTimeout> | null = null;
   private openRetryCount = 0;
@@ -102,6 +103,18 @@ export class PeerHostController {
       this.timerInterval = setInterval(() => {
         this.checkPhaseTimer();
       }, 500);
+    }
+    // Keep host signaling connection alive (proven time-auction pattern) so joining guests always find the room
+    if (!this.signalingKeepaliveInterval) {
+      this.signalingKeepaliveInterval = setInterval(() => {
+        if (!this.destroyed && this.peer && this.peer.disconnected && !this.peer.destroyed) {
+          try {
+            this.peer.reconnect();
+          } catch {
+            // ignore
+          }
+        }
+      }, 12000);
     }
   }
 
@@ -257,7 +270,7 @@ export class PeerHostController {
       }
     });
 
-    conn.on('close', () => {
+    const handleConnDrop = () => {
       const playerId = this.connToPlayer.get(conn);
       if (playerId) {
         this.connToPlayer.delete(conn);
@@ -266,7 +279,10 @@ export class PeerHostController {
           this.setState(setPlayerConnected(this.state, playerId, false));
         }
       }
-    });
+    };
+
+    conn.on('close', handleConnDrop);
+    conn.on('error', handleConnDrop);
   }
 
   // --- Host-local actions ---
@@ -437,6 +453,10 @@ export class PeerHostController {
     if (this.timerInterval) {
       clearInterval(this.timerInterval);
       this.timerInterval = null;
+    }
+    if (this.signalingKeepaliveInterval) {
+      clearInterval(this.signalingKeepaliveInterval);
+      this.signalingKeepaliveInterval = null;
     }
     for (const conn of this.connections.values()) {
       conn.close();

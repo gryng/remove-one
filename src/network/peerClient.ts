@@ -118,6 +118,12 @@ export class PeerClientController {
     peer.on('error', (err) => {
       if (this.destroyed) return;
       if (err.type === 'peer-unavailable') {
+        if (this.attemptCount < 3) {
+          this.scheduleReconnect(
+            `ルーム「${this.roomCode}」を探しています（再試行 ${this.attemptCount}/3）...`,
+          );
+          return;
+        }
         this.clearTimers();
         this.callbacks.onStatusChange(
           'error',
@@ -128,17 +134,22 @@ export class PeerClientController {
       }
     });
 
-    // Heartbeat every 10s + silent disconnect watchdog (26s without pong)
+    // Gentle 4s keepalive ping (proven time-auction pattern) + 22s silence watchdog
     this.pingTimer = setInterval(() => {
       if (this.destroyed) return;
       if (this.conn?.open) {
-        if (this.hasReceivedState && Date.now() - this.lastPongAt > 26000) {
+        if (
+          this.hasReceivedState &&
+          typeof document !== 'undefined' &&
+          document.visibilityState === 'visible' &&
+          Date.now() - this.lastPongAt > 22000
+        ) {
           this.scheduleReconnect('通信が途絶えました。自動再接続中...');
           return;
         }
         this.send({ type: 'ping' });
       }
-    }, 10000);
+    }, 4000);
   }
 
   private openConnectionToHost(): void {
@@ -147,18 +158,17 @@ export class PeerClientController {
 
     this.callbacks.onStatusChange(
       'connecting',
-      `ルーム ${this.roomCode} とP2P接続中...`,
+      `ルーム ${this.roomCode} と接続中...`,
     );
 
     const hostPeerId = roomCodeToPeerId(this.roomCode);
-    // Use JSON serialization for maximum compatibility across Android Chrome / Tablet WebViews
+    // Match time-auction's proven default reliable DataConnection options
     const conn = this.peer.connect(hostPeerId, {
       reliable: true,
-      serialization: 'json',
     });
     this.conn = conn;
 
-    // Guard against silent WebRTC ICE stall (very common on mobile/Android tablets)
+    // 12s handshake timeout (matching time-auction) with automatic retry
     this.handshakeTimer = setTimeout(() => {
       if (this.destroyed || this.conn !== conn) return;
       if (!conn.open) {
@@ -170,15 +180,15 @@ export class PeerClientController {
         if (this.attemptCount >= 3) {
           this.callbacks.onStatusChange(
             'error',
-            `ルーム「${this.roomCode}」へのP2P接続が確立できませんでした。ホストと同じWi-Fiに接続しているか、ホスト画面が開いたままか確認して再試行してください。`,
+            `ルーム「${this.roomCode}」へ接続できませんでした。ホスト画面が開いたままか確認して「再接続する」を押してください。`,
           );
         } else {
           this.scheduleReconnect(
-            `P2P接続に時間がかかっています（再試行 ${this.attemptCount}/3）...`,
+            `ホストへ接続しています（再試行 ${this.attemptCount}/3）...`,
           );
         }
       }
-    }, 8500);
+    }, 12000);
 
     conn.on('open', () => {
       if (this.destroyed || this.conn !== conn) return;

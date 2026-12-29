@@ -48,6 +48,7 @@ export default function App() {
   const [errorMessage, setErrorMessage] = useState<string>('');
   const [hostJoinedAsPlayer, setHostJoinedAsPlayer] = useState<boolean>(false);
   const [hostViewTab, setHostViewTab] = useState<'board' | 'player'>('board');
+  const [hostReady, setHostReady] = useState<boolean>(false);
   const [muted, setMuted] = useState<boolean>(false);
 
   const localPlayerIdRef = useRef<string>(getOrCreateLocalPlayerId());
@@ -141,11 +142,14 @@ export default function App() {
           },
           onStatusChange: (status, err) => {
             if (status === 'connecting') {
+              setHostReady(false);
               setStatusMessage('リロードからルームを復帰中...');
             } else if (status === 'open') {
+              setHostReady(true);
               setStatusMessage('');
               setErrorMessage('');
             } else if (status === 'error') {
+              setHostReady(false);
               setErrorMessage(err || 'ルームの復帰に失敗しました。');
             }
           },
@@ -211,6 +215,7 @@ export default function App() {
     setGameState(null);
     setHostJoinedAsPlayer(false);
     setHostViewTab('board');
+    setHostReady(false);
     setStatusMessage('');
     setErrorMessage('');
   };
@@ -238,11 +243,14 @@ export default function App() {
       },
       onStatusChange: (status, err) => {
         if (status === 'connecting') {
+          setHostReady(false);
           setStatusMessage('ルームを開設中...');
         } else if (status === 'open') {
+          setHostReady(true);
           setStatusMessage('');
           setErrorMessage('');
         } else if (status === 'error') {
+          setHostReady(false);
           setErrorMessage(err || 'ルームの作成に失敗しました。');
         }
       },
@@ -511,6 +519,7 @@ export default function App() {
         <LobbyView
           state={gameState}
           isHost={isHost}
+          hostReady={hostReady}
           localPlayerId={isHost && !hostJoinedAsPlayer ? null : localPlayerIdRef.current}
           hostJoinedAsPlayer={hostJoinedAsPlayer}
           onUpdateSettings={handleUpdateSettings}

@@ -19,6 +19,7 @@ import { PlayerAvatar } from './PlayerAvatar';
 interface LobbyViewProps {
   state: GameState;
   isHost: boolean;
+  hostReady: boolean;
   localPlayerId: string | null;
   hostJoinedAsPlayer: boolean;
   onUpdateSettings: (partial: Partial<GameSettings>) => void;
@@ -31,6 +32,7 @@ interface LobbyViewProps {
 export function LobbyView({
   state,
   isHost,
+  hostReady,
   localPlayerId,
   hostJoinedAsPlayer,
   onUpdateSettings,
@@ -137,33 +139,49 @@ export function LobbyView({
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           {isHost && (
             <div className="panel-gold" style={{ padding: 20, textAlign: 'center' }}>
-              <div style={{ fontWeight: 700, marginBottom: 12, fontSize: '0.95rem' }}>
-                スマホでQRコードを読み取って参加
-              </div>
-              {qrDataUrl && (
-                <div
-                  style={{
-                    display: 'inline-block',
-                    padding: 10,
-                    background: '#ffffff',
-                    borderRadius: 14,
-                    marginBottom: 12,
-                  }}
-                >
-                  <img src={qrDataUrl} alt="Join Room QR Code" style={{ display: 'block', width: 188, height: 188 }} />
+              {hostReady ? (
+                <>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, marginBottom: 12 }}>
+                    <span className="badge badge-emerald" style={{ fontSize: '0.74rem' }}>
+                      ● 参加受付中
+                    </span>
+                    <span style={{ fontWeight: 700, fontSize: '0.94rem' }}>
+                      スマホでQRコードを読み取って参加
+                    </span>
+                  </div>
+                  {qrDataUrl && (
+                    <div
+                      style={{
+                        display: 'inline-block',
+                        padding: 10,
+                        background: '#ffffff',
+                        borderRadius: 14,
+                        marginBottom: 12,
+                      }}
+                    >
+                      <img src={qrDataUrl} alt="Join Room QR Code" style={{ display: 'block', width: 188, height: 188 }} />
+                    </div>
+                  )}
+                  <div style={{ display: 'flex', justifyContent: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={handleCopyLink}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.85rem', padding: '8px 14px' }}
+                    >
+                      {copied ? <Check size={15} color="#10b981" /> : <Copy size={15} />}
+                      {copied ? 'コピーしました' : '参加URLをコピー'}
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <div style={{ padding: '44px 12px', color: 'var(--gold-bright)', fontWeight: 700 }}>
+                  ルームをサーバーへ登録中...
+                  <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: 6, fontWeight: 500 }}>
+                    準備が完了するとQRコードが表示されます
+                  </div>
                 </div>
               )}
-              <div style={{ display: 'flex', justifyContent: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  onClick={handleCopyLink}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.85rem', padding: '8px 14px' }}
-                >
-                  {copied ? <Check size={15} color="#10b981" /> : <Copy size={15} />}
-                  {copied ? 'コピーしました' : '参加URLをコピー'}
-                </button>
-              </div>
             </div>
           )}
 
